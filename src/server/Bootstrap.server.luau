@@ -39,7 +39,7 @@ local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
 type Piece={part: Part,offset: Vector3,swing: number?,pivot: Vector3?}
 type Mood='neutral' | 'happy' | 'delighted' | 'angry' | 'worried' | 'impatient' | 'unsure'
-type Customer={name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,readyAt: number,
+type Customer={given: number?,name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,readyAt: number,
     leaving: boolean,impatient: boolean,reaction: TextLabel,face: Face,mood: Mood,nextBlink: number,blinkUntil: number,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
 type Face={set: (Mood) -> (),blink: (boolean) -> ()}
 type Order={time: number,id: number,cold: boolean,vip: boolean,quantity: number}
@@ -120,6 +120,13 @@ local function publish()
     stations.Freezer.ActionText=if s.power=='cold' then 'Inspect freezer' else 'Transfer frozen stock'
     stations.Register.HoldDuration=if s.owned.express then .2 else .38
     stations.Register.ActionText=if powerUntil>0 then 'Register offline' elseif head and head.ready then 'Hand over order' else 'Check register'
+    do
+        local gCost,gQty=Rules.quote(s,false); local fCost,fQty=Rules.quote(s,true)
+        local gText=('Buy %d groceries ($%d)'):format(gQty,gCost); local fText=('Buy %d frozen ($%d)'):format(fQty,fCost)
+        if stations.Stock.ActionText~=gText then stations.Stock.ActionText=gText end
+        if stations.StockFrozen.ActionText~=fText then stations.StockFrozen.ActionText=fText end
+        stations.Stock.Enabled=not loading; stations.StockFrozen.Enabled=not loading
+    end
     stations.PickGrocery.Enabled=status=='open' and not loading; stations.PickFrozen.Enabled=status=='open' and not loading
     stations.Mop.Enabled=spillActive and status=='open'
     stations.Breaker.Enabled=powerUntil>0 and status=='open'
@@ -412,6 +419,44 @@ local function stepActors(dt: number)
         end
     end
 end
+type Walker={model: Model,parts: {Piece},face: Face,pos: Vector3,goal: Vector3,dir: number,speed: number,phase: number,nextBlink: number,blinkUntil: number}
+local walkers: {Walker}={}
+local walkerSeed=0
+local nextWalker=0
+local function spawnWalker(now: number)
+    walkerSeed+=1
+    local lane=if math.random()<.5 then {z=-21.2,x0=-70,x1=70} else {z=-54.5,x0=70,x1=-70}
+    local flip=math.random()<.5
+    local from=V(if flip then lane.x1 else lane.x0,.36,lane.z+(math.random()-.5)*2.4)
+    local to=V(if flip then lane.x0 else lane.x1,.36,from.Z)
+    local model,parts,_,face=figure(40+walkerSeed*7,from,'Passerby')
+    for _,d in model:GetDescendants() do if d:IsA('BillboardGui') then d:Destroy() end end
+    table.insert(walkers,{model=model,parts=parts,face=face,pos=from,goal=to,dir=1,speed=2.6+math.random()*1.6,phase=math.random()*6,nextBlink=now+1+math.random()*3,blinkUntil=0})
+end
+local function stepWalkers(dt: number,now: number)
+    if now>=nextWalker and #walkers<7 then
+        nextWalker=now+3+math.random()*5; spawnWalker(now)
+    end
+    for i=#walkers,1,-1 do
+        local w=walkers[i]
+        local delta=w.goal-w.pos
+        if delta.Magnitude<=w.speed*dt+.05 then
+            w.model:Destroy(); table.remove(walkers,i)
+        else
+            local heading=delta.Unit
+            w.pos+=heading*w.speed*dt; w.phase+=dt*w.speed*2.4
+            local frame=CFrame.lookAt(w.pos,w.pos+heading)
+            local bob=math.abs(math.sin(w.phase))*.09
+            local angle=math.sin(w.phase)*.55
+            for _,pc in w.parts do
+                local rel=if pc.swing and pc.pivot then C(pc.pivot)*CFrame.Angles(angle*pc.swing,0,0)*C(pc.offset-pc.pivot) else C(pc.offset)
+                pc.part.CFrame=frame*C(0,bob,0)*rel
+            end
+            if w.blinkUntil>0 and now>=w.blinkUntil then w.blinkUntil=0; w.face.blink(false)
+            elseif w.blinkUntil==0 and now>=w.nextBlink then w.blinkUntil=now+.13; w.nextBlink=now+2.2+math.random()*3.2; w.face.blink(true) end
+        end
+    end
+end
 local function start()
     if status=='closed' then Rules.nextDay(s) end
     s.startCash=s.cash
@@ -483,9 +528,15 @@ local function register(p: Player): (string, boolean)
     if not n or not n.ready then return 'Nobody is at the register yet.',false end
     local c=carrying[p]
     if not c or c.count<=0 then return 'Pick up the order first: groceries from the aisle, frozen from the freezer.',false end
-    local sold,text,price=Rules.give(s,n.cold,c.cold,c.count,n.vip,n.quantity)
+    local given=n.given or 0
+    local need=n.quantity-given
+    if n.quantity>1 and c.cold==n.cold and c.count<need then
+        n.given=given+c.count; c.count=0; showCarry(p,c); carryLabel(p)
+        return ('Handed over %d of %d packs. Fetch the rest.'):format(n.given or 0,n.quantity),true
+    end
+    local sold,text,price=Rules.give(s,n.cold,c.cold,c.count+given,n.vip,n.quantity)
     if sold and price then
-        c.count-=n.quantity; showCarry(p,c); carryLabel(p)
+        c.count-=need; showCarry(p,c); carryLabel(p)
         complete(n,price,if c.cold~=n.cold then 'unsure' elseif n.vip or n.quantity>1 or price>=8 then 'delighted' else 'happy')
     end
     return text,sold
@@ -532,8 +583,9 @@ local function pickup(cold: boolean): Action
         local c=carrying[p]
         local have=if c then c.count else 0
         if c and have>0 and c.cold~=cold then return 'Your hands are full with the other kind of order. Hand it over first.',false end
-        if have>=3 then return 'You can carry 3 packs at most. Hand something over first.',false end
-        local text,ok,n=Rules.take(s,cold,if s.owned.cart then 3-have else 1)
+        local cap=if s.owned.cart then 2 else 1
+        if have>=cap then return ('You can only carry %d at a time. Hand it over first.'):format(cap),false end
+        local text,ok,n=Rules.take(s,cold,cap-have)
         if not ok then return text,false end
         local mine: Carry=c or {cold=cold,count=0,part=nil}
         mine.cold=cold; mine.count+=n; carrying[p]=mine; showCarry(p,mine); carryLabel(p)
@@ -542,7 +594,8 @@ local function pickup(cold: boolean): Action
 end
 bind('PickGrocery',pickup(false))
 bind('PickFrozen',pickup(true))
-bind('Stock',function(_now,_p) if status=='closed' then return 'Restock after opening the next shift.',false end; return Rules.restock(s) end)
+bind('Stock',function(_now,_p) if loading then return nil,false end; return Rules.restock(s) end)
+bind('StockFrozen',function(_now,_p) if loading then return nil,false end; return Rules.restockFrozen(s) end)
 bind('Tote',function(_now,_p) if status=='closed' then return 'Stage a tote after opening the next shift.',false end; return Rules.tote(s) end)
 bind('Phone',function(now,p)
     if status=='closed' then
@@ -620,7 +673,7 @@ local function crewTick(now: number)
             sofia.pending=0
             local text,ok=Rules.restock(s)
             if ok then say(sofia,'Delivery in!'); news('Sofia stocked the shelves. '..text) end
-        elseif sofia.pending==0 and now>=sofia.busyUntil and s.groceries<=3 and s.cash>=(if s.owned.shelf then 10 else 12) then
+        elseif sofia.pending==0 and now>=sofia.busyUntil and s.groceries<=3 and s.cash>=(Rules.quote(s,false)) then
             sofia.pending=now+4.5; sofia.busyUntil=now+14
             route(sofia.member,{V(12.6,.36,9.4),sofia.home}); say(sofia,'Restocking…')
         end
@@ -779,5 +832,5 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
     if status~='open' then syncCrew(now) end
-    stepActors(step); publish()
+    stepActors(step); stepWalkers(step,now); publish()
 end)

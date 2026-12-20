@@ -18,17 +18,35 @@ function Rules.reopen(s: Shift)
     s.streak=0; s.bestStreak=0; s.tips=0
     s.tote=false; s.failed=false; s.emergency=false; s.repairAt=nil; s.holdAt=nil; s.power='cold'; s.inside=0
 end
+function Rules.capacity(s: Shift): (number, number)
+    local extra=s.owned.storage==true
+    return (if extra then 24 else 16),(if extra then 16 else 10)
+end
+function Rules.quote(s: Shift, cold: boolean): (number, number)
+    if cold then return (if s.owned.supplier then 11 else 14),6 end
+    if s.owned.shelf then return 10,10 end
+    return 12,8
+end
 function Rules.restock(s: Shift): (string, boolean)
-    local cost,quantity,limit=12,8,10
-    if s.owned.shelf then cost,quantity,limit=10,10,14 end
-    if s.groceries>limit then return 'Shelves have enough stock.',false end
+    local cost,quantity=Rules.quote(s,false)
+    local limit=Rules.capacity(s)
+    if s.groceries+quantity>limit then return ('Shelves are nearly full (%d of %d). Sell some first.'):format(s.groceries,limit),false end
     if s.cash<cost then
-        if s.groceries>0 or s.emergency then return ('A delivery costs $%d. Serve a customer first.'):format(cost),false end
+        if s.groceries>0 or s.emergency then return ('A grocery delivery costs $%d. Serve a customer first.'):format(cost),false end
         s.emergency=true; s.groceries=2
         return 'Your supplier left two emergency packs for this shift.',true
     end
     s.cash-=cost; s.groceries+=quantity
-    return ('Unpacked %d groceries. Delivery cost: $%d.'):format(quantity,cost),true
+    return ('Bought %d groceries from the supplier for $%d.'):format(quantity,cost),true
+end
+function Rules.restockFrozen(s: Shift): (string, boolean)
+    local cost,quantity=Rules.quote(s,true)
+    local _,limit=Rules.capacity(s)
+    if s.power~='cold' then return 'The freezer is down. Fix it before taking a frozen delivery.',false end
+    if s.frozen+s.held+quantity>limit then return ('The freezer is nearly full (%d of %d).'):format(s.frozen,limit),false end
+    if s.cash<cost then return ('A frozen crate costs $%d. You have $%d.'):format(cost,s.cash),false end
+    s.cash-=cost; s.frozen+=quantity
+    return ('Bought %d frozen packs for $%d.'):format(quantity,cost),true
 end
 function Rules.breakdown(s: Shift, now: number)
     s.power='down'; s.failed=true; s.holdAt=now+31+(if s.owned.cooling then 9 else 0)+(if s.owned.deepFreeze then 13 else 0)
@@ -167,7 +185,5 @@ end
 function Rules.nextDay(s: Shift)
     s.days+=1
     Rules.reopen(s)
-    local topUp=math.max(0,4-s.frozen)
-    if topUp>0 and s.cash>=topUp*2 then s.cash-=topUp*2; s.frozen+=topUp end
 end
 return Rules
