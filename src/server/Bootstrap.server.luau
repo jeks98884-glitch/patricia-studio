@@ -27,6 +27,9 @@ for index,entry in Catalog.ordered do
 end
 state:SetAttribute('Persistent',false)
 state.Parent=RS
+local nextGuest=Instance.new('Highlight'); nextGuest.Name='Next at checkout'; nextGuest.Enabled=false
+nextGuest.DepthMode=Enum.HighlightDepthMode.Occluded; nextGuest.FillTransparency=1
+nextGuest.OutlineColor=Color3.fromRGB(245,207,133); nextGuest.OutlineTransparency=.19; nextGuest.Parent=actors
 local stockParts: {{slot: number, part: BasePart}}={}
 for _,m in shelf:GetChildren() do
     local slot=m:GetAttribute('Slot')
@@ -44,7 +47,7 @@ local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
 type Piece={part: Part,offset: Vector3,swing: number?}
 type Customer={name: string,cold: boolean,vip: boolean,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
-    leaving: boolean,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
+    leaving: boolean,impatient: boolean,reaction: TextLabel,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
 type Order={time: number,id: number,cold: boolean,vip: boolean}
 type Action=(number, Player) -> (string?, boolean)
 local s=Rules.new()
@@ -69,7 +72,7 @@ local function checkpoint()
     end
 end
 
-local lastStock=-1; local lastPower=''; local joinLimit=4
+local lastStock=-1; local lastPower=''; local wasAlert=false; local joinLimit=4
 local duration=128
 local function clock() return Workspace:GetServerTimeNow() end
 local function news(text: string) state:SetAttribute('Note',text) end
@@ -92,6 +95,13 @@ local function publish()
     end
     local head=line[1]
     stat('Order',if not head then '' elseif head.ready then head.name..(if head.vip then ' (VIP) wants ' else ' wants ')..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
+    local target=if head and head.ready then head.model else nil
+    if nextGuest.Adornee~=target then nextGuest.Adornee=target; nextGuest.Enabled=target~=nil end
+    local alert=status=='open' and s.power~='cold'
+    if alert~=wasAlert then
+        wasAlert=alert; map.fog.Enabled=alert; map.warningLight.Enabled=alert
+        map.beacon.Material=if alert then Enum.Material.Neon else Enum.Material.SmoothPlastic
+    end
     if s.groceries~=lastStock then
         lastStock=s.groceries
         for _,item in stockParts do
@@ -112,7 +122,7 @@ end
 local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
 local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
 local complexions={RGB(210,158,122),RGB(149,104,83),RGB(221,175,143),RGB(118,80,68)}
-local function figure(index: number,pos: Vector3,name: string): (Model,{Piece})
+local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},TextLabel)
     local m=Instance.new('Model'); m.Name=name
     local function piece(label: string,z: Vector3,offset: Vector3,col: Color3,shape: Enum.PartType?): Piece
         local p=Instance.new('Part'); p.Name=label; p.Anchored=true; p.Size=z; p.CFrame=C(pos+offset)
@@ -122,7 +132,9 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece})
         p.Parent=m; return {part=p,offset=offset,swing=nil}
     end
     local skin=complexions[index%#complexions+1]; local coat=jackets[index%#jackets+1]
-    local dark=RGB(43,48,54); local hair=RGB(55,40,31)
+    local trousers={RGB(43,48,54),RGB(55,69,92),RGB(84,74,58)}
+    local hairColors={RGB(55,40,31),RGB(130,84,55),RGB(32,29,27),RGB(168,124,71)}
+    local dark=trousers[index%#trousers+1]; local hair=hairColors[(index-1)%#hairColors+1]
     local list: {Piece}={}
     local function add(a: Piece): Piece table.insert(list,a); return a end
     add(piece('Jacket',V(1.56,1.55,.78),V(0,2.9,0),coat,nil))
@@ -130,6 +142,17 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece})
     add(piece('Collar',V(.7,.16,.57),V(0,3.72,-.035),dark,nil))
     local head=add(piece('Head',V(.91,1.06,.89),V(0,4.35,0),skin,Enum.PartType.Ball))
     add(piece('Hair',V(.92,.54,.87),V(0,4.66,.056),hair,Enum.PartType.Ball))
+    add(piece('Mouth',V(.17,.044,.054),V(0,4.15,-.413),RGB(111,64,56),Enum.PartType.Ball))
+    if index%4==0 then
+        add(piece('Cap crown',V(1.03,.32,.94),V(0,4.82,0),coat,Enum.PartType.Ball))
+        add(piece('Cap bill',V(.80,.083,.53),V(0,4.72,-.45),coat,Enum.PartType.Ball))
+    elseif index%4==2 then
+        add(piece('Hair bun',V(.46,.51,.45),V(0,4.65,.49),hair,Enum.PartType.Ball))
+    end
+    if index%3==1 then
+        add(piece('Hand basket',V(.78,.56,.65),V(1.14,1.85,-.19),RGB(45,95,97),nil))
+        add(piece('Basket handle',V(.69,.075,.11),V(1.14,2.20,-.19),RGB(148,158,142),nil))
+    end
     for _,d in {-1,1} do
         local eye=V(d*.157,4.39,-.426)
         add(piece('Eye',V(.067,.075,.06),eye,dark,Enum.PartType.Ball))
@@ -144,8 +167,14 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece})
     t.BackgroundColor3=RGB(28,39,45); t.TextColor3=RGB(247,226,192); t.Font=Enum.Font.GothamMedium; t.TextSize=13
     t.Text=name; t.Parent=g
     local corner=Instance.new('UICorner'); corner.CornerRadius=UDim.new(0,6); corner.Parent=t
+    local bubble=Instance.new('BillboardGui'); bubble.Name='Customer reaction'; bubble.Size=UDim2.fromOffset(150,28)
+    bubble.StudsOffset=V(0,1.46,0); bubble.MaxDistance=27; bubble.Parent=head.part
+    local reaction=Instance.new('TextLabel'); reaction.Size=UDim2.fromScale(1,1); reaction.Visible=false
+    reaction.BackgroundColor3=RGB(28,39,45); reaction.BackgroundTransparency=.15
+    reaction.Font=Enum.Font.GothamBold; reaction.TextSize=14; reaction.Parent=bubble
+    local bubbleCorner=Instance.new('UICorner'); bubbleCorner.CornerRadius=UDim.new(0,7); bubbleCorner.Parent=reaction
     m.Parent=actors
-    return m,list
+    return m,list,reaction
 end
 local function route(n: Customer,path: {Vector3})
     n.path=table.clone(path); n.ready=false
@@ -170,9 +199,9 @@ end
 local function admit(order: Order,now: number)
     local name=names[(order.id-1)%#names+1]
     local pos=gone+V((order.id%2)*1.5,0,0)
-    local model,parts=figure(order.id,pos,name)
+    local model,parts,reaction=figure(order.id,pos,name)
     local n: Customer={name=name,cold=order.cold,vip=order.vip,pos=pos,approach=V(-1.5,.36,-25.6),
-        joined=false,ready=false,leaving=false,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
+        joined=false,ready=false,leaving=false,impatient=false,reaction=reaction,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
         phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
     table.insert(customers,n); table.insert(line,n); arrange()
 end
@@ -221,12 +250,18 @@ local function start()
     if s.owned.marketing then schedule(105,false); schedule(110,true) end
     news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
 end
+local function react(n: Customer,text: string,color: Color3)
+    n.reaction.Text=text; n.reaction.TextColor3=color; n.reaction.Visible=true
+end
 local function register(_now: number): (string, boolean)
     if status~='open' then return 'The shop is closed.',false end
     local n=line[1]
     if not n or not n.ready then return 'Nobody is at the register yet.',false end
-    local sold,text=Rules.serve(s,n.cold,n.vip)
-    if sold then removeLine(1) end
+    local sold,text,price=Rules.serve(s,n.cold,n.vip)
+    if sold and price then
+        react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185))
+        removeLine(1)
+    end
     return text,sold
 end
 local lastAction: {[Player]: number}={}
@@ -338,7 +373,12 @@ RunService.Heartbeat:Connect(function(dt)
             if order then admit(order,now) end
         end
         for i=#line,1,-1 do
-            if now>=line[i].patience then s.walked+=1; removeLine(i) end
+            local guest=line[i]
+            if now>=guest.patience then
+                react(guest,'I’m out.',RGB(255,162,128)); s.walked+=1; removeLine(i)
+            elseif guest.joined and not guest.impatient and now>=guest.patience-7 then
+                guest.impatient=true; react(guest,'Any minute now?',RGB(255,213,140))
+            end
         end
         if now>=closeAt or (not wave[1] and #line==0 and callAt==0) then
             s.walked+=#line

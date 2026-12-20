@@ -109,6 +109,20 @@ function World.build()
     part(counter,'LCD glass',V(1.43,.84,.04),C(-16.6,4.23,-9.28)*CFrame.Angles(math.rad(-12),0,0),RGB(111,197,164),M.SmoothPlastic,false,nil,nil)
     block(counter,'Scanner',-13.5,3.62,-9.47,1.46,.06,.83,ink,M.Metal,false)
     block(counter,'Scan strip',-13.5,3.665,-9.48,1.24,.026,.055,red,M.Neon,false)
+    local mat=block(shell,'Ribbed entry mat',-1.5,.355,-15.7,6.3,.045,3.0,ink,M.Rubber,false)
+    for j=-5,5 do block(mat,'Tread',-1.5,.382,-15.7+j*.24,5.9,.024,.035,grey,M.Rubber,false) end
+    for _,x in {-16,0,16} do
+        for _,z in {-7,9} do block(shell,'Fixture housing',x,11.98,z,8.3,.14,.8,ink,M.Metal,false) end
+    end
+    local baskets=model('Nested hand baskets',props)
+    for j=0,2 do
+        local y=.49+j*.29
+        block(baskets,'Basket base',4.45,y,-15.4,2.16,.19,1.38,pine,M.Plastic,false)
+        for _,d in {-1,1} do
+            block(baskets,'Basket rim',4.45,y+.24,-15.4+d*.72,2.22,.17,.13,pine,M.Plastic,false)
+            block(baskets,'Basket end',4.45+d*1.24,y+.23,-15.4,.14,.34,1.53,pine,M.Plastic,false)
+        end
+    end
     local chest=model('Glass-top freezer | enamel cabinet',props)
     block(chest,'Insulated case',15.5,1.75,1,8.7,2.79,3.55,RGB(216,224,209),M.Metal,true)
     block(chest,'Rubber kick',15.5,.55,1,8.78,.43,3.64,ink,M.Metal,false)
@@ -119,6 +133,12 @@ function World.build()
     end
     for i=0,13 do block(chest,'Compressor vent',17.48+i*.152,1.21,-.805,.082,.63,.06,grey,M.Metal,false) end
     local coldIndicator=block(chest,'ColdLED',12.3,2.45,-.82,.25,.23,.09,RGB(130,223,178),M.Neon,false)
+    local fog=Instance.new('Smoke'); fog.Name='Cold vapor'; fog.Enabled=false; fog.Color=RGB(171,215,230)
+    fog.Size=2.8; fog.Opacity=.21; fog.RiseVelocity=1.3
+    fog.Parent=part(chest,'Vapor vent',V(.1,.1,.1),V(16.1,3.53,.3),ink,nil,false,nil,1)
+    local beacon=block(chest,'Service beacon',19.2,3.64,2.35,.45,.35,.45,red,M.SmoothPlastic,false)
+    local warningLight=Instance.new('PointLight'); warningLight.Color=RGB(255,72,48); warningLight.Enabled=false
+    warningLight.Range=10; warningLight.Brightness=1.6; warningLight.Shadows=false; warningLight.Parent=beacon
     sign(chest,'Freezer badge',14.8,2.51,-.836,3.2,.62,'FROZEN',nil,pine,ivory)
     local cooler=model('Insulated tote | folding handles',props)
     block(cooler,'Tote shell',15.4,1.09,-4,3.6,1.48,2.18,RGB(72,101,126),M.SmoothPlastic,true)
@@ -195,6 +215,18 @@ function World.build()
             part(planter,'Canopy',V(3.65,3.85,3.75),V(x+2.1+math.cos(i*math.pi*.4)*1.05,5.25+(i%2)*.53,-23.1+math.sin(i*math.pi*.4)*1.04),RGB(61+i*6,94+i*4,66+i*4),M.Grass,false,Enum.PartType.Ball,nil)
         end
     end
+    local car=model('Parked hatchback',street)
+    block(car,'Painted body',49,1.46,-49,10.1,1.72,4.36,RGB(96,120,112),M.Metal,true)
+    block(car,'Tinted cabin',48.55,2.69,-49,4.78,1.55,3.85,RGB(69,89,100),M.Glass,false)
+    block(car,'Roof',48.55,3.51,-49,4.75,.16,3.83,RGB(96,120,112),M.Metal,false)
+    for _,x in {45.8,52.1} do for _,z in {-51.12,-46.88} do
+        part(car,'Wheel',V(.43,1.46,1.46),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),ink,M.Rubber,false,Enum.PartType.Cylinder,nil)
+        part(car,'Steel hub',V(.5,.71,.71),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),steel,M.Metal,false,Enum.PartType.Cylinder,nil)
+    end end
+    for _,z in {-50.38,-47.62} do
+        block(car,'Headlamp lens',54.09,1.68,z,.08,.25,.72,ivory,M.Glass,false)
+        block(car,'Rear lamp lens',43.91,1.7,z,.08,.28,.64,red,M.Glass,false)
+    end
     local spawn=Instance.new('SpawnLocation'); spawn.Name='Staff entrance'; spawn.Size=V(5,.15,5)
     spawn.Position=V(4,.44,-11); spawn.Anchored=true; spawn.Transparency=1; spawn.Neutral=true
     spawn.Duration=0; spawn.CanCollide=false; spawn.CanTouch=false; spawn.Parent=world
@@ -209,6 +241,6 @@ function World.build()
     local template = Workspace:FindFirstChild('SpawnLocation')
     if template and template:IsA('SpawnLocation') then template.Enabled=false end
     world.Parent=Workspace
-    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, bus=bus, busStop=arrivePivot, spawn=spawn}
+    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, fog=fog, beacon=beacon, warningLight=warningLight, bus=bus, busStop=arrivePivot, spawn=spawn}
 end
 return World
