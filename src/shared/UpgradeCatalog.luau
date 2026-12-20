@@ -10,7 +10,10 @@ local ordered: {Entry} = {
     {id='vip',name='Regulars club',cost=60,minDay=4,requires='marketing',effect='A VIP arrives first each shift. Fill their exact order for $4 extra.',unlock='After shift 4 + lightbox sign'},
 }
 local byId: {[string]: Entry}={}
-for _,entry in ordered do byId[entry.id]=table.freeze(entry) end
+for _,entry in ordered do
+    byId[entry.id]=entry
+    table.freeze(entry)
+end
 local Catalog={ordered=table.freeze(ordered),byId=table.freeze(byId)}
 function Catalog.unlocked(entry: Entry, owned: {[string]: boolean}, completed: number): boolean
     local requirement=entry.requires

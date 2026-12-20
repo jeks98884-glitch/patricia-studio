@@ -33,7 +33,7 @@ function Panel.mount(gui: ScreenGui,card: Frame,state: Instance)
     local title=copy(panel,'Shop heading',36,20,true); title.Text='SHOP UPGRADES'; title.Position=UDim2.fromOffset(12,4)
     title.Size=UDim2.new(1,-112,0,42); title.ZIndex=7
     local close=button(panel,'Close'); close.Size=UDim2.fromOffset(84,44); close.Position=UDim2.new(1,-94,0,6); close.ZIndex=7
-    local info=copy(panel,'Purchase feedback',44,13,false); info.Position=UDim2.fromOffset(12,52); info.Size=UDim2.new(1,-24,0,44); info.ZIndex=7
+    local info=copy(panel,'Purchase feedback',44,13,false); info.Position=UDim2.fromOffset(12,52); info.Size=UDim2.new(1,-24,0,44); info.ZIndex=7; info.Text=''
     local scroll=Instance.new('ScrollingFrame'); scroll.Name='Upgrade list'; scroll.BorderSizePixel=0; scroll.BackgroundTransparency=1
     scroll.Position=UDim2.fromOffset(10,100); scroll.Size=UDim2.new(1,-20,1,-110); scroll.ZIndex=7
     scroll.CanvasSize=UDim2.new(); scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y; scroll.ScrollingDirection=Enum.ScrollingDirection.Y
@@ -41,7 +41,8 @@ function Panel.mount(gui: ScreenGui,card: Frame,state: Instance)
     local layout=Instance.new('UIListLayout'); layout.SortOrder=Enum.SortOrder.LayoutOrder; layout.Padding=UDim.new(0,6); layout.Parent=scroll
     local rows: {[string]: TextButton}={}
     local desk: BasePart?=nil
-    local lastBuy=0
+    local lastBuy=-math.huge
+    local purchase=state:FindFirstChild('BuyUpgrade')
     local function deskPart(): BasePart?
         if desk and desk.Parent then return desk end
         local world=workspace:FindFirstChild('CornerShift')
@@ -68,9 +69,8 @@ function Panel.mount(gui: ScreenGui,card: Frame,state: Instance)
             local station=deskPart()
             if not backdrop.Visible or state:GetAttribute('ShopReady')~=true or not station or not atDesk(station) or not buy.Active then return end
             if os.clock()-lastBuy<.55 then return end
-            local prompt=station:FindFirstChild('Buy_'..id)
-            if prompt and prompt:IsA('ProximityPrompt') and prompt.Enabled then
-                lastBuy=os.clock(); prompt:InputHoldBegin(); prompt:InputHoldEnd()
+            if purchase and purchase:IsA('RemoteEvent') then
+                lastBuy=os.clock(); purchase:FireServer(id)
             end
         end)
     end

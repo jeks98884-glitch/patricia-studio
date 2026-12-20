@@ -14,17 +14,9 @@ local hiddenBus=stopBus+Vector3.new(-115,0,0)
 local state=Instance.new('Folder'); state.Name='CornerShift'
 local feedback=Instance.new('RemoteEvent'); feedback.Name='Feedback'; feedback.Parent=state
 local shopOpened=Instance.new('RemoteEvent'); shopOpened.Name='ShopOpened'; shopOpened.Parent=state
-local shopPrompts: {[string]: ProximityPrompt}={}
+local buyUpgrade=Instance.new('RemoteEvent'); buyUpgrade.Name='BuyUpgrade'; buyUpgrade.Parent=state
 local desk=stations.Phone.Parent
-assert(desk and desk:IsA('BasePart'))
-for index,entry in Catalog.ordered do
-    local prompt=Instance.new('ProximityPrompt'); prompt.Name='Buy_'..entry.id
-    prompt.Style=Enum.ProximityPromptStyle.Custom; prompt.ActionText='Buy '..entry.name
-    prompt.KeyboardKeyCode=Enum.KeyCode.Unknown; prompt.GamepadKeyCode=Enum.KeyCode.Unknown
-    prompt.Exclusivity=Enum.ProximityPromptExclusivity.AlwaysShow; prompt.HoldDuration=0
-    prompt.MaxActivationDistance=9; prompt.RequiresLineOfSight=true; prompt.Enabled=false
-    prompt.UIOffset=Vector2.new(0,index); prompt.Parent=desk; shopPrompts[entry.id]=prompt
-end
+assert(desk and desk:IsA('BasePart'),'The service-desk prompt must be mounted on a part.')
 state:SetAttribute('Persistent',false)
 state.Parent=RS
 local nextGuest=Instance.new('Highlight'); nextGuest.Name='Next at checkout'; nextGuest.Enabled=false
@@ -98,7 +90,6 @@ local function publish()
         local owned=s.owned[entry.id]==true
         stat('Owned_'..entry.id,owned)
         stat('Unlocked_'..entry.id,Catalog.unlocked(entry,s.owned,s.days))
-        shopPrompts[entry.id].Enabled=status=='closed' and not loading and not owned
     end
     local head=line[1]
     stat('Order',if not head then '' elseif head.ready then head.name..(if head.vip then ' (VIP) wants ' else ' wants ')..(if head.quantity>1 then tostring(head.quantity)..' packs of ' else '')..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
@@ -284,24 +275,29 @@ local function register(_now: number): (string, boolean)
     return text,sold
 end
 local lastAction: {[Player]: number}={}
+local lastPurchase: {[Player]: number}={}
+local function canReach(p: Player,station: BasePart,distance: number): boolean
+    local char=p.Character
+    if not char then return false end
+    local root=char:FindFirstChild('HumanoidRootPart'); local hum=char:FindFirstChildOfClass('Humanoid')
+    if not root or not root:IsA('BasePart') or not hum or hum.Health<=0 then return false end
+    local offset=station.Position-root.Position
+    if not (offset.Magnitude<=distance) then return false end
+    local ray=RaycastParams.new(); ray.FilterType=Enum.RaycastFilterType.Exclude
+    ray.FilterDescendantsInstances={char}
+    local hit=Workspace:Raycast(root.Position,offset,ray)
+    return hit==nil or hit.Instance==station
+end
 local function bindPrompt(prompt: ProximityPrompt,fn: Action)
     local station=prompt.Parent
-    assert(station and station:IsA('BasePart'))
+    assert(station and station:IsA('BasePart'),'Every station prompt must be mounted on a part.')
     prompt.Triggered:Connect(function(p: Player)
-        if loading or not admitted[p] or not prompt.Enabled then return end
-        local char=p.Character
-        if not char then return end
-        local root=char:FindFirstChild('HumanoidRootPart'); local hum=char:FindFirstChildOfClass('Humanoid')
-        if not root or not root:IsA('BasePart') or not hum or hum.Health<=0 then return end
-        if (root.Position-station.Position).Magnitude>10.25 then return end
-        local ray=RaycastParams.new(); ray.FilterType=Enum.RaycastFilterType.Exclude
-        ray.FilterDescendantsInstances={char}
-        if Workspace:Raycast(root.Position,station.Position-root.Position,ray) then return end
+        if loading or not admitted[p] or not prompt.Enabled or not canReach(p,station,10.25) then return end
         local now=clock()
-        if now-(lastAction[p] or 0)<.45 then return end
+        if now-(lastAction[p] or -math.huge)<.45 then return end
         lastAction[p]=now
         local text,success=fn(now,p)
-        if text then feedback:FireClient(p,text,success) end
+        if text then feedback:FireClient(p,text,success,status,s.days) end
         publish()
     end)
 end
@@ -348,15 +344,23 @@ bind('Breaker',function(_now,_p)
     restorePower(); news('Breaker reset. Checkout is back online.')
     return 'Power restored.',true
 end)
-for _,entry in Catalog.ordered do
-    local id=entry.id
-    bindPrompt(shopPrompts[id],function(_now,_p)
-        if status~='closed' then return 'Upgrades are only available between shifts.',false end
-        local text,success=Rules.purchase(s,id)
-        if success then checkpoint() end
-        return text,success
-    end)
-end
+buyUpgrade.OnServerEvent:Connect(function(p: Player,id: unknown)
+    if loading or not admitted[p] then return end
+    local now=clock()
+    if now-(lastPurchase[p] or -math.huge)<.5 then return end
+    lastPurchase[p]=now
+    if typeof(id)~='string' or #id>32 or Catalog.byId[id]==nil then return end
+    if status~='closed' then return end
+    if not canReach(p,desk,9) then
+        feedback:FireClient(p,'Move within reach and sight of the service desk to buy.',false,status,s.days,true)
+        return
+    end
+    -- Rules checks unlocks, ownership and funds and updates shared state without yielding.
+    local text,success=Rules.purchase(s,id)
+    publish()
+    if success then checkpoint() end
+    feedback:FireClient(p,text,success,status,s.days,true)
+end)
 local function join(p: Player)
     if admitted[p] then return end
     if lobbyCount>=joinLimit then p:Kick('Corner Shift is for a group of up to four players.'); return end
@@ -386,6 +390,7 @@ Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(function(p)
     if admitted[p] then admitted[p]=nil; lobbyCount-=1 end
     lastAction[p]=nil
+    lastPurchase[p]=nil
 end)
 news('Getting the shop ready.'); publish()
 for _,p in Players:GetPlayers() do join(p) end

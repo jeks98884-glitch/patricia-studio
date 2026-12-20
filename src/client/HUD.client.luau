@@ -51,6 +51,8 @@ local shop=UpgradePanel.mount(gui,card,state)
 local personalText = ''
 local personalUntil = 0
 local personalSuccess = false
+local personalPhase: unknown = nil
+local personalDay: unknown = nil
 local function show()
     local phase=get('Phase') or 'prep'; local now=Workspace:GetServerTimeNow()
     local extra=if phase=='open' then stamp(n('CloseAt')-now)..' until close' elseif phase=='closed' then (if state:GetAttribute('HasReceipt')==true then 'receipt' else 'shop closed') else 'pre-opening'
@@ -65,8 +67,9 @@ local function show()
     temp.Visible=phase=='open'; set(temp,mode..('  |  %d in line'):format(n('Line')))
     local item=get('Order') or ''; if n('Held')>0 then item=item..((#item>0) and '  ' or '')..('%d in tote.'):format(n('Held')) end
     order.Visible=phase=='open' and item~=''; set(order,item)
-    set(note,if now<personalUntil then personalText else get('Note') or 'Find the shift board to open the shop.')
-    note.TextColor3=if now<personalUntil then (if personalSuccess then mint else orange) else muted
+    local showPersonal=now<personalUntil and personalPhase==phase and personalDay==n('Day')
+    set(note,if showPersonal then personalText else get('Note') or 'Find the shift board to open the shop.')
+    note.TextColor3=if showPersonal then (if personalSuccess then mint else orange) else muted
     receipt.Visible=phase=='closed' and state:GetAttribute('HasReceipt')==true
     set(receipt,('%d/5 stars  |  %+d net cash\n%d served  |  %d left  |  %d packs lost\n%d substitutions  |  $%d tips  |  $%d goal bonus'):format(n('Stars'),n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions'),n('Tips'),n('GoalBonus')))
     goal.Visible=phase=='open'
@@ -76,8 +79,11 @@ end
 local dirty=true; local passed=.25
 state.AttributeChanged:Connect(function() dirty=true end)
 if feedback and feedback:IsA('RemoteEvent') then
-    feedback.OnClientEvent:Connect(function(text: unknown, success: unknown)
-        if typeof(text)=='string' then personalText=text; personalSuccess=success==true; personalUntil=Workspace:GetServerTimeNow()+3; dirty=true; shop.feedback(text,personalSuccess) end
+    feedback.OnClientEvent:Connect(function(text: unknown,success: unknown,phase: unknown,day: unknown,isPurchase: unknown)
+        if typeof(text)~='string' then return end
+        personalText=text; personalSuccess=success==true; personalUntil=Workspace:GetServerTimeNow()+3
+        personalPhase=phase; personalDay=day; dirty=true
+        if isPurchase==true then shop.feedback(text,personalSuccess) end
     end)
 end
 RunService.RenderStepped:Connect(function(dt)
