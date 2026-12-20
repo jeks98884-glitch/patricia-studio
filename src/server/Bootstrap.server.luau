@@ -39,7 +39,7 @@ local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
 type Piece={part: Part,offset: Vector3,swing: number?,rot: CFrame?}
 type Mood='neutral' | 'happy' | 'angry' | 'worried'
-type Customer={name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
+type Customer={name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,readyAt: number,
     leaving: boolean,impatient: boolean,reaction: TextLabel,moods: {[string]: {Part}},patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
 type Order={time: number,id: number,cold: boolean,vip: boolean,quantity: number}
 type Action=(number, Player) -> (string?, boolean)
@@ -118,14 +118,15 @@ local function publish()
     phone.ActionText=if status=='closed' then 'Browse upgrades' else 'Call technician ($15)'
     stations.Freezer.ActionText=if s.power=='cold' then 'Inspect freezer' else 'Transfer frozen stock'
     stations.Register.HoldDuration=if s.owned.express then .2 else .38
-    stations.Register.ActionText=if powerUntil>0 then 'Register offline' elseif head and head.ready then 'Serve next customer' else 'Check register'
+    stations.Register.ActionText=if powerUntil>0 then 'Register offline' elseif head and head.ready then 'Hand over order' else 'Check register'
+    stations.PickGrocery.Enabled=status=='open' and not loading; stations.PickFrozen.Enabled=status=='open' and not loading
     stations.Mop.Enabled=spillActive and status=='open'
     stations.Breaker.Enabled=powerUntil>0 and status=='open'
 end
 local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
 local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
 local complexions={RGB(210,158,122),RGB(149,104,83),RGB(221,175,143),RGB(118,80,68)}
-local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},TextLabel,{[string]: {Part}})
+local function figure(index: number,pos: Vector3,name: string,crew: Color3?): (Model,{Piece},TextLabel,{[string]: {Part}})
     local m=Instance.new('Model'); m.Name=name
     local function piece(label: string,z: Vector3,offset: Vector3,col: Color3,shape: Enum.PartType?): Piece
         local p=Instance.new('Part'); p.Name=label; p.Anchored=true; p.Size=z; p.CFrame=C(pos+offset)
@@ -150,6 +151,10 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},T
         return a
     end
     add(if style==0 then 'Canvas workwear' elseif style==3 then 'Padded jacket' else 'Zip jacket',V(1.56,1.55,.78),V(0,2.9,0),coat)
+    if crew then
+        add('Apron',V(1.2,1.25,.1),V(0,2.72,-.42),crew)
+        add('Apron strap',V(1.58,.1,.82),V(0,3.45,0),crew)
+    end
     add('Zip',V(.067,1.16,.047),V(0,2.95,-.398),RGB(198,187,152))
     add('Collar',V(.72,.23,.65),V(0,3.67,-.02),lining,Enum.PartType.Ball)
     if style==0 or style==2 then
@@ -214,7 +219,8 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},T
             add('Hair bun',V(.42,.48,.43),V(0,4.68,.485),hair,Enum.PartType.Ball)
         end
     end
-    local basket=index%3==1
+    if crew then add('Long hair',V(.92,1.3,.34),V(0,4.1,.43),hair,Enum.PartType.Ball) end
+    local basket=index%3==1 and not crew
     if basket then
         local bin=RGB(47,103,100)
         add('Basket base',V(.72,.13,.61),V(1.06,1.73,-.17),bin,nil,-1)
@@ -270,7 +276,7 @@ local function admit(order: Order,now: number)
     local pos=gone+V((order.id%2)*1.5,0,0)
     local model,parts,reaction,moods=figure(order.id,pos,name)
     local n: Customer={name=name,cold=order.cold,vip=order.vip,quantity=order.quantity,pos=pos,approach=V(-1.5,.36,-25.6),
-        joined=false,ready=false,leaving=false,impatient=false,reaction=reaction,moods=moods,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
+        joined=false,ready=false,readyAt=0,leaving=false,impatient=false,reaction=reaction,moods=moods,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
         phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
     table.insert(customers,n); table.insert(line,n); arrange()
 end
@@ -290,7 +296,7 @@ local function stepActors(dt: number)
                 n.pos=goal; table.remove(n.path,1)
                 if goal==turn and not n.leaving then n.joined=true end
                 if #n.path==0 and not n.leaving then
-                    n.ready=true; n.joined=true; n.heading=V(0,0,1)
+                    n.ready=true; n.readyAt=clock(); n.joined=true; if n.name:find('·')==nil then n.heading=V(0,0,1) end
                 end
             else
                 n.heading=delta.Unit; n.pos+=n.heading*6.9*dt; n.phase+=dt*11
@@ -336,15 +342,48 @@ local function react(n: Customer,text: string,color: Color3,mood: Mood?)
     if mood then setMood(n,mood) end
     n.reaction.Text=text; n.reaction.TextColor3=color; n.reaction.Visible=true
 end
-local function register(_now: number): (string, boolean)
+type Carry={cold: boolean,count: number,part: Part?}
+local carrying: {[Player]: Carry}={}
+local function carryLabel(p: Player)
+    local c=carrying[p]
+    p:SetAttribute('Carry',if c and c.count>0 then ('%d %s'):format(c.count,if c.cold then 'frozen' else 'groceries') else '')
+end
+local function showCarry(p: Player,c: Carry)
+    local old=c.part; if old then old:Destroy(); c.part=nil end
+    local char=p.Character; local root=if char then char:FindFirstChild('HumanoidRootPart') else nil
+    if not char or not root or not root:IsA('BasePart') or c.count<=0 then return end
+    local box=Instance.new('Part'); box.Name='Carried order'; box.Size=V(1.5,.45+.4*c.count,1.05)
+    box.Color=if c.cold then RGB(163,208,226) else RGB(196,148,92); box.Material=Enum.Material.SmoothPlastic
+    box.CanCollide=false; box.CanQuery=false; box.CanTouch=false; box.Massless=true; box.Anchored=false
+    box.CFrame=root.CFrame*C(0,.2,-1.55)
+    local weld=Instance.new('WeldConstraint'); weld.Part0=root; weld.Part1=box; weld.Parent=box
+    box.Parent=char; c.part=box
+end
+local function releaseCarry(p: Player)
+    local c=carrying[p]
+    if not c then return end
+    if c.count>0 and status=='open' then
+        if c.cold then s.frozen+=c.count else s.groceries+=c.count end
+    end
+    local old=c.part; if old then old:Destroy() end
+    carrying[p]=nil
+    if p.Parent then carryLabel(p) end
+end
+local function complete(n: Customer,price: number)
+    react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185),'happy')
+    removeLine(1)
+end
+local function register(p: Player): (string, boolean)
     if status~='open' then return 'The shop is closed.',false end
     if powerUntil>0 then return 'Register has no power. Reset the breaker by deliveries.',false end
     local n=line[1]
     if not n or not n.ready then return 'Nobody is at the register yet.',false end
-    local sold,text,price=Rules.serve(s,n.cold,n.vip,n.quantity)
+    local c=carrying[p]
+    if not c or c.count<=0 then return 'Pick up the order first: groceries from the aisle, frozen from the freezer.',false end
+    local sold,text,price=Rules.give(s,n.cold,c.cold,c.count,n.vip,n.quantity)
     if sold and price then
-        react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185),'happy')
-        removeLine(1)
+        c.count-=n.quantity; showCarry(p,c); carryLabel(p)
+        complete(n,price)
     end
     return text,sold
 end
@@ -383,7 +422,23 @@ bind('Board',function(_now: number,_p: Player): (string?, boolean)
     end
     return 'Finish the rush before closing. The receipt appears automatically.',false
 end)
-bind('Register',function(now,_p) return register(now) end)
+bind('Register',function(_now,p) return register(p) end)
+local function pickup(cold: boolean): Action
+    return function(_now,p)
+        if status~='open' then return 'Open the shop first.',false end
+        local c=carrying[p]
+        local have=if c then c.count else 0
+        if c and have>0 and c.cold~=cold then return 'Your hands are full with the other kind of order. Hand it over first.',false end
+        if have>=3 then return 'You can carry 3 packs at most. Hand something over first.',false end
+        local text,ok,n=Rules.take(s,cold,if s.owned.cart then 3-have else 1)
+        if not ok then return text,false end
+        local mine: Carry=c or {cold=cold,count=0,part=nil}
+        mine.cold=cold; mine.count+=n; carrying[p]=mine; showCarry(p,mine); carryLabel(p)
+        return ('%s You carry %d.'):format(text,mine.count),true
+    end
+end
+bind('PickGrocery',pickup(false))
+bind('PickFrozen',pickup(true))
 bind('Stock',function(_now,_p) if status=='closed' then return 'Restock after opening the next shift.',false end; return Rules.restock(s) end)
 bind('Tote',function(_now,_p) if status=='closed' then return 'Stage a tote after opening the next shift.',false end; return Rules.tote(s) end)
 bind('Phone',function(now,p)
@@ -418,6 +473,79 @@ bind('Breaker',function(_now,_p)
     restorePower(); news('Breaker reset. Checkout is back online.')
     return 'Power restored.',true
 end)
+type Staff={member: Customer,home: Vector3,busyUntil: number,pending: number,task: number}
+local crewDefs: {[string]: {name: string,index: number,home: Vector3,apron: Color3,facing: Vector3}}={
+    cashier={name='Lena · cashier',index=3,home=V(-12.5,.36,-5.2),apron=RGB(70,120,168),facing=V(0,0,-1)},
+    stocker={name='Sofia · stocker',index=7,home=V(8,.36,7.5),apron=RGB(196,120,64),facing=V(0,0,1)},
+    cleaner={name='Mia · cleaner',index=11,home=V(10.5,.36,2.5),apron=RGB(90,150,110),facing=V(0,0,1)},
+}
+local crew: {[string]: Staff}={}
+local function syncCrew(now: number)
+    for id,def in crewDefs do
+        if s.owned[id] and not crew[id] then
+            local model,parts,reaction,moods=figure(def.index,def.home,def.name,def.apron)
+            local member: Customer={name=def.name,cold=false,vip=false,quantity=1,pos=def.home,approach=def.home,joined=true,ready=true,readyAt=0,
+                leaving=false,impatient=false,reaction=reaction,moods=moods,patience=math.huge,phase=0,heading=def.facing,path={},goal=nil,model=model,parts=parts}
+            table.insert(customers,member); pose(member,false)
+            crew[id]={member=member,home=def.home,busyUntil=now+3,pending=0,task=0}
+        end
+    end
+end
+local function say(st: Staff,text: string)
+    react(st.member,text,RGB(153,232,185),'happy')
+    task.delay(2.2,function() st.member.reaction.Visible=false end)
+end
+local function crewTick(now: number)
+    syncCrew(now)
+    local lena=crew.cashier
+    if lena and now>=lena.busyUntil then
+        local head=line[1]
+        if head and head.ready and powerUntil<=0 and now>=head.readyAt+6 then
+            lena.busyUntil=now+3
+            local guest=head.name
+            local sold,text,price=Rules.serve(s,head.cold,head.vip,head.quantity)
+            if sold and price then
+                complete(head,price); say(lena,'On it!'); news(('Lena served %s. %s'):format(guest,text))
+            else
+                lena.busyUntil=now+5
+            end
+        end
+    end
+    local sofia=crew.stocker
+    if sofia then
+        if sofia.pending>0 and now>=sofia.pending then
+            sofia.pending=0
+            local text,ok=Rules.restock(s)
+            if ok then say(sofia,'Delivery in!'); news('Sofia stocked the shelves. '..text) end
+        elseif sofia.pending==0 and now>=sofia.busyUntil and s.groceries<=3 and s.cash>=(if s.owned.shelf then 10 else 12) then
+            sofia.pending=now+4.5; sofia.busyUntil=now+14
+            route(sofia.member,{V(12.6,.36,9.4),sofia.home}); say(sofia,'Restocking…')
+        end
+    end
+    local mia=crew.cleaner
+    if mia then
+        if mia.pending>0 and now>=mia.pending then
+            mia.pending=0
+            if mia.task==1 and spillActive then clearSpill(); say(mia,'All clean.'); news('Mia mopped the spill.')
+            elseif mia.task==2 and powerUntil>0 then restorePower(); say(mia,'Power is back.'); news('Mia reset the breaker. Checkout is online.') end
+        elseif mia.pending==0 and now>=mia.busyUntil then
+            if spillActive then
+                mia.task=1; mia.pending=now+5; mia.busyUntil=now+10; route(mia.member,{V(4,.36,2.6),mia.home}); say(mia,'Grabbing the mop.')
+            elseif powerUntil>0 then
+                mia.task=2; mia.pending=now+5; mia.busyUntil=now+10; route(mia.member,{V(7,.36,15.1),mia.home}); say(mia,'Checking the breaker.')
+            end
+        end
+    end
+end
+local function applyShoes(p: Player)
+    local char=p.Character; local hum=if char then char:FindFirstChildOfClass('Humanoid') else nil
+    if hum then hum.WalkSpeed=if s.owned.shoes then 20 else 16 end
+end
+local function watchCharacter(p: Player,char: Model)
+    releaseCarry(p); applyShoes(p)
+    local hum=char:WaitForChild('Humanoid',10)
+    if hum and hum:IsA('Humanoid') then hum.Died:Connect(function() releaseCarry(p) end) end
+end
 buyUpgrade.OnServerEvent:Connect(function(p: Player,id: unknown)
     if loading or not admitted[p] then return end
     local now=clock()
@@ -432,13 +560,15 @@ buyUpgrade.OnServerEvent:Connect(function(p: Player,id: unknown)
     -- Rules checks unlocks, ownership and funds and updates shared state without yielding.
     local text,success=Rules.purchase(s,id)
     publish()
-    if success then checkpoint() end
+    if success then checkpoint(); for _,q in Players:GetPlayers() do applyShoes(q) end end
     feedback:FireClient(p,text,success,status,s.days,true)
 end)
 local function join(p: Player)
     if admitted[p] then return end
     if lobbyCount>=joinLimit then p:Kick('Corner Shift is for a group of up to four players.'); return end
     admitted[p]=true; lobbyCount+=1; p.RespawnLocation=spawn
+    p.CharacterAdded:Connect(function(char) watchCharacter(p,char) end)
+    if p.Character then task.spawn(watchCharacter,p,p.Character) end
     local character=p.Character
     if character then character:PivotTo(spawn.CFrame+V(0,3,0)) end
     if hostId==nil then
@@ -457,12 +587,14 @@ local function join(p: Player)
             end
             state:SetAttribute('Persistent',opened.enabled)
             loading=false; publish()
+            for _,q in Players:GetPlayers() do applyShoes(q) end
         end)
     end
 end
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(function(p)
     if admitted[p] then admitted[p]=nil; lobbyCount-=1 end
+    releaseCarry(p)
     lastAction[p]=nil
     lastPurchase[p]=nil
 end)
@@ -490,6 +622,7 @@ RunService.Heartbeat:Connect(function(dt)
             news('Freezer failed as the bus pulled in. Transfer cold stock, call service, or stay on checkout.')
         end
         local event=Rules.tick(s,now); if event then news(event) end
+        crewTick(now)
         if extraAt>0 and now>=extraAt then
             extraAt=0
             if upcoming=='spill' or upcoming=='inspection' then
@@ -530,14 +663,16 @@ RunService.Heartbeat:Connect(function(dt)
             while #line>0 do removeLine(#line) end
             if spillActive then s.cash=math.max(0,s.cash-5); clearSpill() end
             restorePower()
+            for q in carrying do releaseCarry(q) end
             Rules.finish(s)
             local bonus=if Rules.goalMet(s) then 5 else 0
             s.cash+=bonus
             state:SetAttribute('GoalBonus',bonus); state:SetAttribute('Stars',Rules.stars(s)); state:SetAttribute('Tips',s.tips)
             state:SetAttribute('Margin',s.cash-s.startCash); status='closed'; closeAt=0; hasReceipt=true
-            news('Shift closed. The receipt includes up to $10 overhead. Check the service desk for upgrades.')
+            news('Shift closed. The receipt includes up to $10 overhead plus staff wages. Check the service desk for upgrades.')
             checkpoint()
         end
     end
+    if status~='open' then syncCrew(now) end
     stepActors(step); publish()
 end)

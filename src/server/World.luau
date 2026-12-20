@@ -367,6 +367,8 @@ function World.build()
     interact('Breaker',7,3.9,16.4,'Breaker panel','Restore power',1.1)
     prompts.Mop.Enabled=false; prompts.Breaker.Enabled=false
     interact('Freezer',16.8,3.64,-1.65,'Freezer','Inspect',nil)
+    interact('PickGrocery',-9,3.1,6,'Grocery aisle','Pick up groceries',.3)
+    interact('PickFrozen',16.8,2.7,.2,'Frozen shelf','Pick up frozen',.3)
     sign(shell,'Shift board plaque',4.55,5.4,-17.46,4.2,1.58,'SHIFT BOARD','OPEN  /  CLOSE',ink,ivory).Orientation=V(0,180,0)
     sign(shell,'Stockroom plaque',13.7,6.1,17.58,8,1.46,'DELIVERIES','CHECK STOCK',ink,ivory)
     local template = Workspace:FindFirstChild('SpawnLocation')

@@ -85,6 +85,8 @@ local function show()
     temp.TextColor3=(power=='cold') and mint or orange
     temp.Visible=phase=='open'; set(temp,mode..('  |  %d in line'):format(n('Line')))
     local item=get('Order') or ''; if n('Held')>0 then item=item..((#item>0) and '  ' or '')..('%d in tote.'):format(n('Held')) end
+    local carry=player:GetAttribute('Carry')
+    if typeof(carry)=='string' and carry~='' then item=item..((#item>0) and '  ' or '')..('You carry %s.'):format(carry) end
     order.Visible=phase=='open' and item~=''; set(order,item)
     local showPersonal=now<personalUntil and personalPhase==phase and personalDay==n('Day')
     set(note,if showPersonal then personalText else get('Note') or 'Find the shift board to open the shop.')
@@ -94,9 +96,10 @@ local function show()
     set(receipt,('%d/5 stars  |  %+d net cash\n%d served  |  %d left  |  %d packs lost\n%d substitutions  |  $%d tips  |  $%d goal bonus'):format(n('Stars'),n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions'),n('Tips'),n('GoalBonus')))
     goal.Visible=phase=='open' and not minimize
     set(goal,('%s  |  Streak: %d\n$5 goal: %s'):format(get('Event') or 'Shift',n('Streak'),get('Goal') or ''))
-    help.Visible=phase~='open'; set(help,if phase=='prep' then 'Walk to a station, then tap its prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
+    help.Visible=phase~='open'; set(help,if phase=='prep' then 'Take groceries from the aisle or frozen from the freezer, then hand them over at checkout. Tap a prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
 end
 state.AttributeChanged:Connect(function() dirty=true end)
+player:GetAttributeChangedSignal('Carry'):Connect(function() dirty=true end)
 if feedback and feedback:IsA('RemoteEvent') then
     feedback.OnClientEvent:Connect(function(text: unknown,success: unknown,phase: unknown,day: unknown,isPurchase: unknown)
         if typeof(text)~='string' then return end
