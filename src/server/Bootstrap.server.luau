@@ -33,7 +33,7 @@ type Piece={part: Part,offset: Vector3,swing: number?}
 type Customer={name: string,cold: boolean,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
     leaving: boolean,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
 type Order={time: number,id: number,cold: boolean}
-type Action=(number) -> string?
+type Action=(number) -> (string?, boolean)
 local s=Rules.new()
 local status: 'prep' | 'open' | 'closed'='prep'
 local closeAt,busAt,callAt=0,0,0
@@ -62,13 +62,17 @@ local function clock() return Workspace:GetServerTimeNow() end
 local function news(text: string) state:SetAttribute('Note',text) end
 local function stat(k: string,v: string | number | boolean) if state:GetAttribute(k)~=v then state:SetAttribute(k,v) end end
 local function publish()
+    local waiting=0
+    for _,guest in line do
+        if guest.joined then waiting+=1 end
+    end
     stat('Phase',status); stat('Event',eventName); stat('Crew',lobbyCount); stat('HasReceipt',hasReceipt); stat('Day',s.days); stat('Cash',s.cash); stat('Stock',s.groceries)
-    stat('Frozen',s.frozen); stat('Held',s.held); stat('Line',#line); stat('Served',s.sales)
+    stat('Frozen',s.frozen); stat('Held',s.held); stat('Line',waiting); stat('Served',s.sales)
     stat('Left',s.walked); stat('Lost',s.lost); stat('Substitutions',s.substitutions)
     stat('Power',s.power); stat('CloseAt',closeAt); stat('HoldAt',s.holdAt or 0)
     stat('RepairAt',s.repairAt or 0); stat('Tote',s.tote); stat('Upgrade',s.upgrades)
     local head=line[1]
-    stat('Order',head and head.ready and (head.name..' wants '..(head.cold and 'frozen food' or 'groceries')..'.') or '')
+    stat('Order',if not head then '' elseif head.ready then head.name..' wants '..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
     if s.groceries~=lastStock then
         lastStock=s.groceries
         for _,item in stockParts do
@@ -183,6 +187,7 @@ local function stepActors(dt: number)
 end
 local function start()
     if status=='closed' then Rules.nextDay(s) end
+    s.startCash=s.cash
     hasReceipt=false; status='open'; local now=clock(); closeAt=now+duration; busAt=now+33; callAt=busAt
     busStart=nil; bus:PivotTo(hiddenBus); table.clear(wave)
     eventName=if s.days%3==2 then 'Double bus rush' elseif s.days%3==0 then 'Cold order rush' else 'Freezer failure'
@@ -195,13 +200,13 @@ local function start()
     schedule(77,false); schedule(88,true); schedule(101,false)
     news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
 end
-local function register(_now: number): string
-    if status~='open' then return 'The shop is closed.' end
+local function register(_now: number): (string, boolean)
+    if status~='open' then return 'The shop is closed.',false end
     local n=line[1]
-    if not n or not n.ready then return 'Nobody is at the register yet.' end
+    if not n or not n.ready then return 'Nobody is at the register yet.',false end
     local sold,text=Rules.serve(s,n.cold)
     if sold then removeLine(1) end
-    return text
+    return text,sold
 end
 local lastAction: {[Player]: number}={}
 local function bind(name: string,fn: Action)
@@ -221,24 +226,28 @@ local function bind(name: string,fn: Action)
         local now=clock()
         if now-(lastAction[p] or 0)<.45 then return end
         lastAction[p]=now
-        local text=fn(now)
-        if text then feedback:FireClient(p,text) end
+        local text,success=fn(now)
+        if text then feedback:FireClient(p,text,success) end
         publish()
     end)
 end
-bind('Board',function(_now: number): string?
-    if status~='open' then start() return nil end
-    return 'Finish the rush before closing. The receipt appears automatically.'
+bind('Board',function(_now: number): (string?, boolean)
+    if status~='open' then
+        start()
+        return nil,true
+    end
+    return 'Finish the rush before closing. The receipt appears automatically.',false
 end)
 bind('Register',register)
-bind('Stock',function(_now: number) if status=='closed' then return 'Restock after opening the next shift.' end; return Rules.restock(s) end)
-bind('Tote',function(_now: number) if status=='closed' then return 'Stage a tote after opening the next shift.' end; return Rules.tote(s) end)
+bind('Stock',function(_now: number) if status=='closed' then return 'Restock after opening the next shift.',false end; return Rules.restock(s) end)
+bind('Tote',function(_now: number) if status=='closed' then return 'Stage a tote after opening the next shift.',false end; return Rules.tote(s) end)
 bind('Phone',function(now)
     if status=='closed' then
         local before=s.cash
-        local text=if s.upgrades then Rules.signage(s) else Rules.prepare(s)
+        local text,success
+        if s.upgrades then text,success=Rules.signage(s) else text,success=Rules.prepare(s) end
         if s.cash~=before then checkpoint() end
-        return text
+        return text,success
     end
     return Rules.call(s,now)
 end)

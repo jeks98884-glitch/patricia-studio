@@ -16,39 +16,39 @@ function Rules.reopen(s: Shift)
     s.startCash=s.cash; s.sales=0; s.walked=0; s.lost=0; s.substitutions=0
     s.tote=false; s.failed=false; s.emergency=false; s.repairAt=nil; s.holdAt=nil; s.power='cold'; s.inside=0
 end
-function Rules.restock(s: Shift): string
-    if s.groceries>10 then return 'Shelves have enough stock.' end
+function Rules.restock(s: Shift): (string, boolean)
+    if s.groceries>10 then return 'Shelves have enough stock.',false end
     if s.cash<12 then
-        if s.groceries>0 or s.emergency then return 'A delivery costs $12. Serve a customer first.' end
+        if s.groceries>0 or s.emergency then return 'A delivery costs $12. Serve a customer first.',false end
         s.emergency=true; s.groceries=2
-        return 'Your supplier left two emergency packs for this shift.'
+        return 'Your supplier left two emergency packs for this shift.',true
     end
     s.cash-=12; s.groceries+=8
-    return 'Unpacked 8 groceries. Delivery cost: $12.'
+    return 'Unpacked 8 groceries. Delivery cost: $12.',true
 end
 function Rules.breakdown(s: Shift, now: number)
     s.power='down'; s.failed=true; s.holdAt=now+(s.upgrades and 40 or 31)
 end
-function Rules.tote(s: Shift): string
-    if s.tote then return 'The insulated tote is already staged.' end
-    if s.cash<7 then return 'You need $7 for an insulated tote.' end
+function Rules.tote(s: Shift): (string, boolean)
+    if s.tote then return 'The insulated tote is already staged.',false end
+    if s.cash<7 then return 'You need $7 for an insulated tote.',false end
     s.cash-=7; s.tote=true
-    return 'Insulated tote staged for $7. Transfer stock at the freezer if it fails.'
+    return 'Insulated tote staged for $7. Transfer stock at the freezer if it fails.',true
 end
-function Rules.transfer(s: Shift): string
-    if s.power=='cold' then return 'Freezer is running. Leave stock in place.' end
-    if not s.tote then return 'Stage the insulated tote beside the freezer first.' end
+function Rules.transfer(s: Shift): (string, boolean)
+    if s.power=='cold' then return 'Freezer is running. Leave stock in place.',false end
+    if not s.tote then return 'Stage the insulated tote beside the freezer first.',false end
     local n=math.min(s.frozen,4-s.held)
-    if n<=0 then return 'The tote is full or there is no stock left to transfer.' end
+    if n<=0 then return 'The tote is full or there is no stock left to transfer.',false end
     s.held+=n; s.frozen-=n
-    return ('Moved %d frozen packs into the tote.'):format(n)
+    return ('Moved %d frozen packs into the tote.'):format(n),true
 end
-function Rules.call(s: Shift, now: number): string
-    if not s.failed or s.power=='cold' then return 'No service call needed right now.' end
-    if s.repairAt then return 'The technician is on the way.' end
-    if s.cash<15 then return 'The technician costs $15. Serve customers to raise cash.' end
+function Rules.call(s: Shift, now: number): (string, boolean)
+    if not s.failed or s.power=='cold' then return 'No service call needed right now.',false end
+    if s.repairAt then return 'The technician is on the way.',false end
+    if s.cash<15 then return 'The technician costs $15. Serve customers to raise cash.',false end
     s.cash-=15; s.repairAt=now+18
-    return 'Technician called. $15 charge, 18 seconds to arrive.'
+    return 'Technician called. $15 charge, 18 seconds to arrive.',true
 end
 function Rules.tick(s: Shift, now: number): string?
     if s.repairAt and now>=s.repairAt and (not s.holdAt or s.repairAt<=s.holdAt) then
@@ -83,18 +83,18 @@ function Rules.finish(s: Shift): number
     s.cash=math.max(0,s.cash-10)
     return s.cash-s.startCash
 end
-function Rules.prepare(s: Shift): string
-    if s.upgrades then return 'The reserve cooling kit is already installed.' end
-    if s.cash<28 then return 'The reserve cooling kit costs $28.' end
+function Rules.prepare(s: Shift): (string, boolean)
+    if s.upgrades then return 'The reserve cooling kit is already installed.',false end
+    if s.cash<28 then return 'The reserve cooling kit costs $28.',false end
     s.cash-=28; s.upgrades=true
-    return 'Reserve cooling kit installed: extra time to respond next shift.'
+    return 'Reserve cooling kit installed: extra time to respond next shift.',true
 end
-function Rules.signage(s: Shift): string
-    if s.signage then return 'The express checkout sign is already installed.' end
-    if s.days<2 or not s.upgrades then return 'Express checkout unlocks after shift two with the cooling kit installed.' end
-    if s.cash<42 then return 'Express checkout costs $42.' end
+function Rules.signage(s: Shift): (string, boolean)
+    if s.signage then return 'The express checkout sign is already installed.',false end
+    if s.days<2 or not s.upgrades then return 'Express checkout unlocks after shift two with the cooling kit installed.',false end
+    if s.cash<42 then return 'Express checkout costs $42.',false end
     s.cash-=42; s.signage=true
-    return 'Express checkout installed. Customers wait longer and scanning is faster.'
+    return 'Express checkout installed. Customers wait longer and scanning is faster.',true
 end
 function Rules.nextDay(s: Shift)
     s.days+=1

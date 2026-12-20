@@ -4,7 +4,7 @@ local World={}
 function World.build()
     local V, C, RGB = Vector3.new, CFrame.new, Color3.fromRGB
     local M = Enum.Material
-    local ink, ivory, pine, gold = RGB(27,38,44), RGB(247,224,181), RGB(26,94,87), RGB(224,151,72)
+    local ink, ivory, pine = RGB(27,38,44), RGB(247,224,181), RGB(26,94,87)
     local steel, grey, brick = RGB(101,122,124), RGB(66,73,76), RGB(130,73,61)
     local trim, lamp, red = RGB(205,202,178), RGB(255,219,161), RGB(172,67,53)
     local world = Instance.new('Folder'); world.Name = 'CornerShift'

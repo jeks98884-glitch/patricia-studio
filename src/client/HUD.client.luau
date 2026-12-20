@@ -47,6 +47,7 @@ local function stamp(seconds: number) local s=math.max(0,math.ceil(seconds)); re
 local function set(t: TextLabel,s: string) if t.Text~=s then t.Text=s end end
 local personalText = ''
 local personalUntil = 0
+local personalSuccess = false
 local function show()
     local phase=get('Phase') or 'prep'; local now=Workspace:GetServerTimeNow()
     local extra=if phase=='open' then stamp(n('CloseAt')-now)..' until close' elseif phase=='closed' then (if state:GetAttribute('HasReceipt')==true then 'receipt' else 'shop closed') else 'pre-opening'
@@ -62,7 +63,7 @@ local function show()
     local item=get('Order') or ''; if n('Held')>0 then item=item..((#item>0) and '  ' or '')..('%d in tote.'):format(n('Held')) end
     order.Visible=phase=='open' and item~=''; set(order,item)
     set(note,if now<personalUntil then personalText else get('Note') or 'Find the shift board to open the shop.')
-    note.TextColor3=if now<personalUntil then mint else muted
+    note.TextColor3=if now<personalUntil then (if personalSuccess then mint else orange) else muted
     receipt.Visible=phase=='closed' and state:GetAttribute('HasReceipt')==true
     set(receipt,('%+d net cash  |  %d served  |  %d left\n%d packs lost  |  %d substitutions'):format(n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions')))
     help.Visible=phase~='open'; set(help,if phase=='prep' then 'Walk to a station, then tap its prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
@@ -70,8 +71,8 @@ end
 local dirty=true; local passed=.25
 state.AttributeChanged:Connect(function() dirty=true end)
 if feedback and feedback:IsA('RemoteEvent') then
-    feedback.OnClientEvent:Connect(function(text: unknown)
-        if typeof(text)=='string' then personalText=text; personalUntil=Workspace:GetServerTimeNow()+3; dirty=true end
+    feedback.OnClientEvent:Connect(function(text: unknown, success: unknown)
+        if typeof(text)=='string' then personalText=text; personalSuccess=success==true; personalUntil=Workspace:GetServerTimeNow()+3; dirty=true end
     end)
 end
 RunService.RenderStepped:Connect(function(dt)
