@@ -2,6 +2,7 @@
 local Players=game:GetService('Players')
 local RunService=game:GetService('RunService')
 local Workspace=game:GetService('Workspace')
+local UpgradePanel=require(script.Parent.UpgradePanel)
 local channel=game:GetService('ReplicatedStorage'):WaitForChild('CornerShift',20)
 if not channel then warn('Corner Shift server state did not appear. Check server Output.'); return end
 local state=channel
@@ -45,6 +46,7 @@ local function n(k: string): number
 end
 local function stamp(seconds: number) local s=math.max(0,math.ceil(seconds)); return ('%d:%02d'):format(s//60,s%60) end
 local function set(t: TextLabel,s: string) if t.Text~=s then t.Text=s end end
+local shop=UpgradePanel.mount(gui,card,state)
 local personalText = ''
 local personalUntil = 0
 local personalSuccess = false
@@ -72,11 +74,11 @@ local dirty=true; local passed=.25
 state.AttributeChanged:Connect(function() dirty=true end)
 if feedback and feedback:IsA('RemoteEvent') then
     feedback.OnClientEvent:Connect(function(text: unknown, success: unknown)
-        if typeof(text)=='string' then personalText=text; personalSuccess=success==true; personalUntil=Workspace:GetServerTimeNow()+3; dirty=true end
+        if typeof(text)=='string' then personalText=text; personalSuccess=success==true; personalUntil=Workspace:GetServerTimeNow()+3; dirty=true; shop.feedback(text,personalSuccess) end
     end)
 end
 RunService.RenderStepped:Connect(function(dt)
     passed+=dt
-    if dirty or passed>=.25 then dirty=false; passed=0; show() end
+    if dirty or passed>=.25 then dirty=false; passed=0; show(); shop.render() end
 end)
 show(); gui.Parent=player:WaitForChild('PlayerGui')

@@ -1,33 +1,36 @@
 --!strict
+local Catalog=require(script.Parent.UpgradeCatalog)
 local Rules = {}
 local openingCash = 42
 export type Shift = {
     cash: number, startCash: number, groceries: number, frozen: number, held: number,
     sales: number, walked: number, lost: number, substitutions: number,
     tote: boolean, failed: boolean, emergency: boolean, repairAt: number?, holdAt: number?,
-    power: string, inside: number, days: number, upgrades: boolean, signage: boolean,
+    power: string, inside: number, days: number, owned: {[string]: boolean},
 }
 function Rules.new(): Shift
     return {cash=openingCash,startCash=openingCash,groceries=8,frozen=6,held=0,
         sales=0,walked=0,lost=0,substitutions=0,tote=false,failed=false,emergency=false,repairAt=nil,
-        holdAt=nil,power='cold',inside=0,days=1,upgrades=false,signage=false}
+        holdAt=nil,power='cold',inside=0,days=1,owned={}}
 end
 function Rules.reopen(s: Shift)
     s.startCash=s.cash; s.sales=0; s.walked=0; s.lost=0; s.substitutions=0
     s.tote=false; s.failed=false; s.emergency=false; s.repairAt=nil; s.holdAt=nil; s.power='cold'; s.inside=0
 end
 function Rules.restock(s: Shift): (string, boolean)
-    if s.groceries>10 then return 'Shelves have enough stock.',false end
-    if s.cash<12 then
-        if s.groceries>0 or s.emergency then return 'A delivery costs $12. Serve a customer first.',false end
+    local cost,quantity,limit=12,8,10
+    if s.owned.shelf then cost,quantity,limit=10,10,14 end
+    if s.groceries>limit then return 'Shelves have enough stock.',false end
+    if s.cash<cost then
+        if s.groceries>0 or s.emergency then return ('A delivery costs $%d. Serve a customer first.'):format(cost),false end
         s.emergency=true; s.groceries=2
         return 'Your supplier left two emergency packs for this shift.',true
     end
-    s.cash-=12; s.groceries+=8
-    return 'Unpacked 8 groceries. Delivery cost: $12.',true
+    s.cash-=cost; s.groceries+=quantity
+    return ('Unpacked %d groceries. Delivery cost: $%d.'):format(quantity,cost),true
 end
 function Rules.breakdown(s: Shift, now: number)
-    s.power='down'; s.failed=true; s.holdAt=now+(s.upgrades and 40 or 31)
+    s.power='down'; s.failed=true; s.holdAt=now+31+(if s.owned.cooling then 9 else 0)+(if s.owned.deepFreeze then 13 else 0)
 end
 function Rules.tote(s: Shift): (string, boolean)
     if s.tote then return 'The insulated tote is already staged.',false end
@@ -38,7 +41,7 @@ end
 function Rules.transfer(s: Shift): (string, boolean)
     if s.power=='cold' then return 'Freezer is running. Leave stock in place.',false end
     if not s.tote then return 'Stage the insulated tote beside the freezer first.',false end
-    local n=math.min(s.frozen,4-s.held)
+    local n=math.min(s.frozen,(if s.owned.tote then 6 else 4)-s.held)
     if n<=0 then return 'The tote is full or there is no stock left to transfer.',false end
     s.held+=n; s.frozen-=n
     return ('Moved %d frozen packs into the tote.'):format(n),true
@@ -66,16 +69,24 @@ function Rules.tick(s: Shift, now: number): string?
     end
     return nil
 end
-function Rules.serve(s: Shift, asksCold: boolean): (boolean, string)
+function Rules.serve(s: Shift, asksCold: boolean, vip: boolean?): (boolean, string, number?)
+    local markup=if s.owned.marketing then 1 else 0
+    local premium=if vip==true and s.owned.vip then 4 else 0
     if asksCold and s.power=='cold' and s.frozen>0 then
-        s.frozen-=1; s.cash+=9; s.sales+=1; return true,'Frozen order sold for $9.'
+        local price=9+markup+premium
+        s.frozen-=1; s.cash+=price; s.sales+=1
+        return true,('Frozen order sold for $%d.'):format(price),price
     end
     if s.groceries>0 then
-        s.groceries-=1; s.cash+=6; s.sales+=1
-        if asksCold then s.substitutions+=1; return true,'They accepted groceries instead. Sale: $6.' end
-        return true,'Grocery order sold for $6.'
+        local price=6+markup+(if asksCold then 0 else premium)
+        s.groceries-=1; s.cash+=price; s.sales+=1
+        if asksCold then
+            s.substitutions+=1
+            return true,('They accepted groceries instead. Sale: $%d.'):format(price),price
+        end
+        return true,('Grocery order sold for $%d.'):format(price),price
     end
-    return false,'No groceries in stock. Check the delivery counter.'
+    return false,'No groceries in stock. Check the delivery counter.',nil
 end
 function Rules.finish(s: Shift): number
     if s.power~='cold' then s.lost+=s.frozen; s.frozen=0 end
@@ -83,18 +94,14 @@ function Rules.finish(s: Shift): number
     s.cash=math.max(0,s.cash-10)
     return s.cash-s.startCash
 end
-function Rules.prepare(s: Shift): (string, boolean)
-    if s.upgrades then return 'The reserve cooling kit is already installed.',false end
-    if s.cash<28 then return 'The reserve cooling kit costs $28.',false end
-    s.cash-=28; s.upgrades=true
-    return 'Reserve cooling kit installed: extra time to respond next shift.',true
-end
-function Rules.signage(s: Shift): (string, boolean)
-    if s.signage then return 'The express checkout sign is already installed.',false end
-    if s.days<2 or not s.upgrades then return 'Express checkout unlocks after shift two with the cooling kit installed.',false end
-    if s.cash<42 then return 'Express checkout costs $42.',false end
-    s.cash-=42; s.signage=true
-    return 'Express checkout installed. Customers wait longer and scanning is faster.',true
+function Rules.purchase(s: Shift, id: string): (string, boolean)
+    local entry=Catalog.byId[id]
+    if not entry then return 'That upgrade does not exist.',false end
+    if s.owned[id] then return entry.name..' is already installed.',false end
+    if not Catalog.unlocked(entry,s.owned,s.days) then return entry.unlock..'.',false end
+    if s.cash<entry.cost then return ('%s costs $%d.'):format(entry.name,entry.cost),false end
+    s.cash-=entry.cost; s.owned[id]=true
+    return ('Installed %s for $%d.'):format(entry.name,entry.cost),true
 end
 function Rules.nextDay(s: Shift)
     s.days+=1

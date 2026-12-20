@@ -1,9 +1,10 @@
 --!strict
 local DataStoreService=game:GetService('DataStoreService')
 local RunService=game:GetService('RunService')
+local Catalog=require(game:GetService('ReplicatedStorage').CornerShiftShared.UpgradeCatalog)
 
-export type Checkpoint = {cash: number, groceries: number, frozen: number, day: number, cooling: boolean, express: boolean}
-type Saved = {version: number, revision: number, cash: number, groceries: number, frozen: number, day: number, cooling: boolean, express: boolean}
+export type Checkpoint = {cash: number, groceries: number, frozen: number, day: number, owned: {[string]: boolean}}
+type Saved = {version: number, revision: number, cash: number, groceries: number, frozen: number, day: number, owned: {[string]: boolean}}
 export type Session = {
     store: GlobalDataStore?, key: string, revision: number, enabled: boolean,
     writing: boolean, queued: Checkpoint?,
@@ -18,15 +19,28 @@ end
 local function parse(value: unknown): (Checkpoint?, number?)
     if type(value)~='table' then return nil,nil end
     local data=value :: {[string]: unknown}
-    if data.version~=1 then return nil,nil end
+    if data.version~=1 and data.version~=2 then return nil,nil end
     local rev=bounded(data.revision,1,1e12)
     local cash=bounded(data.cash,0,1e9)
     local groceries=bounded(data.groceries,0,100)
     local frozen=bounded(data.frozen,0,100)
     local day=bounded(data.day,1,1e8)
-    local cooling,express=data.cooling,data.express
-    if not rev or not cash or not groceries or not frozen or not day or type(cooling)~='boolean' or type(express)~='boolean' then return nil,nil end
-    return {cash=cash,groceries=groceries,frozen=frozen,day=day,cooling=cooling,express=express},rev
+    if not rev or not cash or not groceries or not frozen or not day then return nil,nil end
+    local owned: {[string]: boolean}={}
+    if data.version==1 then
+        local cooling,express=data.cooling,data.express
+        if type(cooling)~='boolean' or type(express)~='boolean' then return nil,nil end
+        if cooling then owned.cooling=true end
+        if express then owned.express=true end
+    else
+        local saved=data.owned
+        if type(saved)~='table' then return nil,nil end
+        for id,flag in (saved :: {[string]: unknown}) do
+            if type(id)~='string' or Catalog.byId[id]==nil or flag~=true then return nil,nil end
+            owned[id]=true
+        end
+    end
+    return {cash=cash,groceries=groceries,frozen=frozen,day=day,owned=owned},rev
 end
 
 function ProfileStore.load(ownerId: number): (Session, Checkpoint?)
@@ -62,8 +76,8 @@ function ProfileStore.save(session: Session, checkpoint: Checkpoint, onState: (b
                 local value=store:UpdateAsync(session.key,function(current: unknown): Saved?
                     local _,currentRevision=parse(current)
                     if (current~=nil and currentRevision==nil) or (currentRevision or 0)~=expected then return nil end
-                    return {version=1,revision=expected+1,cash=nextCheckpoint.cash,groceries=nextCheckpoint.groceries,
-                        frozen=nextCheckpoint.frozen,day=nextCheckpoint.day,cooling=nextCheckpoint.cooling,express=nextCheckpoint.express}
+                    return {version=2,revision=expected+1,cash=nextCheckpoint.cash,groceries=nextCheckpoint.groceries,
+                        frozen=nextCheckpoint.frozen,day=nextCheckpoint.day,owned=nextCheckpoint.owned}
                 end)
                 return value
             end)

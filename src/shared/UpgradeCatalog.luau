@@ -1,0 +1,19 @@
+--!strict
+export type Entry = {id: string, name: string, cost: number, minDay: number, requires: string?, effect: string, unlock: string}
+local ordered: {Entry} = {
+    {id='cooling',name='Reserve cooling kit',cost=28,minDay=1,effect='+9 seconds before unprotected frozen stock spoils.',unlock='After closing shift 1'},
+    {id='express',name='Express checkout',cost=42,minDay=2,requires='cooling',effect='Faster scans; customers give you 10 extra seconds.',unlock='After shift 2 + reserve cooling kit'},
+    {id='tote',name='Wide insulated tote',cost=24,minDay=1,effect='Hold 6 frozen packs instead of 4.',unlock='After closing shift 1'},
+    {id='shelf',name='Wholesale shelf',cost=32,minDay=2,effect='Deliveries bring 10 packs for $10 (normally 8 for $12).',unlock='After closing shift 2'},
+    {id='marketing',name='Lightbox sign',cost=44,minDay=3,effect='Two extra shoppers per shift; earn $1 more per order.',unlock='After closing shift 3'},
+    {id='deepFreeze',name='Deep freezer lining',cost=56,minDay=3,requires='cooling',effect='+13 seconds of protection, on top of the cooling kit.',unlock='After shift 3 + reserve cooling kit'},
+    {id='vip',name='Regulars club',cost=60,minDay=4,requires='marketing',effect='A VIP arrives first each shift. Fill their exact order for $4 extra.',unlock='After shift 4 + lightbox sign'},
+}
+local byId: {[string]: Entry}={}
+for _,entry in ordered do byId[entry.id]=table.freeze(entry) end
+local Catalog={ordered=table.freeze(ordered),byId=table.freeze(byId)}
+function Catalog.unlocked(entry: Entry, owned: {[string]: boolean}, completed: number): boolean
+    local requirement=entry.requires
+    return completed>=entry.minDay and (requirement==nil or owned[requirement]==true)
+end
+return table.freeze(Catalog)

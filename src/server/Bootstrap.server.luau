@@ -4,6 +4,7 @@ local Players=game:GetService('Players')
 local RS=game:GetService('ReplicatedStorage')
 local RunService=game:GetService('RunService')
 local Rules=require(RS.CornerShiftShared.ShiftRules)
+local Catalog=require(RS.CornerShiftShared.UpgradeCatalog)
 local World=require(script.Parent.World)
 local ProfileStore=require(script.Parent.ProfileStore)
 local map=World.build()
@@ -12,6 +13,18 @@ local freezer,shelf,bus,stopBus=map.indicator,map.stock,map.bus,map.busStop
 local hiddenBus=stopBus+Vector3.new(-115,0,0)
 local state=Instance.new('Folder'); state.Name='CornerShift'
 local feedback=Instance.new('RemoteEvent'); feedback.Name='Feedback'; feedback.Parent=state
+local shopOpened=Instance.new('RemoteEvent'); shopOpened.Name='ShopOpened'; shopOpened.Parent=state
+local shopPrompts: {[string]: ProximityPrompt}={}
+local desk=stations.Phone.Parent
+assert(desk and desk:IsA('BasePart'))
+for index,entry in Catalog.ordered do
+    local prompt=Instance.new('ProximityPrompt'); prompt.Name='Buy_'..entry.id
+    prompt.Style=Enum.ProximityPromptStyle.Custom; prompt.ActionText='Buy '..entry.name
+    prompt.KeyboardKeyCode=Enum.KeyCode.Unknown; prompt.GamepadKeyCode=Enum.KeyCode.Unknown
+    prompt.Exclusivity=Enum.ProximityPromptExclusivity.AlwaysShow; prompt.HoldDuration=0
+    prompt.MaxActivationDistance=9; prompt.RequiresLineOfSight=true; prompt.Enabled=false
+    prompt.UIOffset=Vector2.new(0,index); prompt.Parent=desk; shopPrompts[entry.id]=prompt
+end
 state:SetAttribute('Persistent',false)
 state.Parent=RS
 local stockParts: {{slot: number, part: BasePart}}={}
@@ -30,10 +43,10 @@ local inside=V(-1.5,.36,-13)
 local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
 type Piece={part: Part,offset: Vector3,swing: number?}
-type Customer={name: string,cold: boolean,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
+type Customer={name: string,cold: boolean,vip: boolean,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
     leaving: boolean,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
-type Order={time: number,id: number,cold: boolean}
-type Action=(number) -> (string?, boolean)
+type Order={time: number,id: number,cold: boolean,vip: boolean}
+type Action=(number, Player) -> (string?, boolean)
 local s=Rules.new()
 local status: 'prep' | 'open' | 'closed'='prep'
 local closeAt,busAt,callAt=0,0,0
@@ -49,7 +62,7 @@ local function checkpoint()
     local current=profile
     if current then
         ProfileStore.save(current,{cash=s.cash,groceries=s.groceries,frozen=s.frozen,day=s.days,
-            cooling=s.upgrades,express=s.signage},function(saved)
+            owned=table.clone(s.owned)},function(saved)
             state:SetAttribute('Persistent',saved)
             if not saved then state:SetAttribute('SaveNotice','Progress could not be saved. This shop is session-only now.') end
         end)
@@ -70,9 +83,15 @@ local function publish()
     stat('Frozen',s.frozen); stat('Held',s.held); stat('Line',waiting); stat('Served',s.sales)
     stat('Left',s.walked); stat('Lost',s.lost); stat('Substitutions',s.substitutions)
     stat('Power',s.power); stat('CloseAt',closeAt); stat('HoldAt',s.holdAt or 0)
-    stat('RepairAt',s.repairAt or 0); stat('Tote',s.tote); stat('Upgrade',s.upgrades)
+    stat('RepairAt',s.repairAt or 0); stat('Tote',s.tote); stat('ShopReady',status=='closed' and not loading)
+    for _,entry in Catalog.ordered do
+        local owned=s.owned[entry.id]==true
+        stat('Owned_'..entry.id,owned)
+        stat('Unlocked_'..entry.id,Catalog.unlocked(entry,s.owned,s.days))
+        shopPrompts[entry.id].Enabled=status=='closed' and not loading and not owned
+    end
     local head=line[1]
-    stat('Order',if not head then '' elseif head.ready then head.name..' wants '..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
+    stat('Order',if not head then '' elseif head.ready then head.name..(if head.vip then ' (VIP) wants ' else ' wants ')..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
     if s.groceries~=lastStock then
         lastStock=s.groceries
         for _,item in stockParts do
@@ -86,10 +105,9 @@ local function publish()
     b.Enabled=not loading
     b.ActionText=if status=='prep' then 'Open shop' elseif status=='closed' then 'Open next shift' else 'Check shift'
     tote.ActionText=if s.tote then 'Check tote' else 'Stage tote ($7)'
-    phone.ActionText=if status~='closed' then 'Call technician ($15)' elseif not s.upgrades then 'Buy cooling kit ($28)'
-        elseif not s.signage then 'Buy express checkout ($42)' else 'Check upgrades'
+    phone.ActionText=if status=='closed' then 'Browse upgrades' else 'Call technician ($15)'
     stations.Freezer.ActionText=if s.power=='cold' then 'Inspect freezer' else 'Transfer frozen stock'
-    stations.Register.HoldDuration=if s.signage then .2 else .38
+    stations.Register.HoldDuration=if s.owned.express then .2 else .38
 end
 local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
 local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
@@ -153,8 +171,8 @@ local function admit(order: Order,now: number)
     local name=names[(order.id-1)%#names+1]
     local pos=gone+V((order.id%2)*1.5,0,0)
     local model,parts=figure(order.id,pos,name)
-    local n: Customer={name=name,cold=order.cold,pos=pos,approach=V(-1.5,.36,-25.6),
-        joined=false,ready=false,leaving=false,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.signage then 10 else 0),
+    local n: Customer={name=name,cold=order.cold,vip=order.vip,pos=pos,approach=V(-1.5,.36,-25.6),
+        joined=false,ready=false,leaving=false,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
         phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
     table.insert(customers,n); table.insert(line,n); arrange()
 end
@@ -192,25 +210,27 @@ local function start()
     busStart=nil; bus:PivotTo(hiddenBus); table.clear(wave)
     eventName=if s.days%3==2 then 'Double bus rush' elseif s.days%3==0 then 'Cold order rush' else 'Freezer failure'
     local id=0; local count=math.clamp(lobbyCount,1,4)
-    local function schedule(sec: number,cold: boolean) id+=1; table.insert(wave,{time=now+sec,id=id,cold=cold}) end
-    schedule(2,false); schedule(14,true); schedule(24,false)
+    local function schedule(sec: number,cold: boolean,vip: boolean?)
+        id+=1; table.insert(wave,{time=now+sec,id=id,cold=cold,vip=vip==true})
+    end
+    schedule(2,false,s.owned.vip); schedule(14,true); schedule(24,false)
     for i=1,count+2+(if s.days%3==2 then 3 else 0) do
         schedule(39+(i-1)*(if count==1 then 4.5 else 3),s.days%3==0 or i%3~=0)
     end
     schedule(77,false); schedule(88,true); schedule(101,false)
+    if s.owned.marketing then schedule(105,false); schedule(110,true) end
     news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
 end
 local function register(_now: number): (string, boolean)
     if status~='open' then return 'The shop is closed.',false end
     local n=line[1]
     if not n or not n.ready then return 'Nobody is at the register yet.',false end
-    local sold,text=Rules.serve(s,n.cold)
+    local sold,text=Rules.serve(s,n.cold,n.vip)
     if sold then removeLine(1) end
     return text,sold
 end
 local lastAction: {[Player]: number}={}
-local function bind(name: string,fn: Action)
-    local prompt=stations[name]
+local function bindPrompt(prompt: ProximityPrompt,fn: Action)
     local station=prompt.Parent
     assert(station and station:IsA('BasePart'))
     prompt.Triggered:Connect(function(p: Player)
@@ -226,32 +246,39 @@ local function bind(name: string,fn: Action)
         local now=clock()
         if now-(lastAction[p] or 0)<.45 then return end
         lastAction[p]=now
-        local text,success=fn(now)
+        local text,success=fn(now,p)
         if text then feedback:FireClient(p,text,success) end
         publish()
     end)
 end
-bind('Board',function(_now: number): (string?, boolean)
+local function bind(name: string,fn: Action) bindPrompt(stations[name],fn) end
+bind('Board',function(_now: number,_p: Player): (string?, boolean)
     if status~='open' then
         start()
         return nil,true
     end
     return 'Finish the rush before closing. The receipt appears automatically.',false
 end)
-bind('Register',register)
-bind('Stock',function(_now: number) if status=='closed' then return 'Restock after opening the next shift.',false end; return Rules.restock(s) end)
-bind('Tote',function(_now: number) if status=='closed' then return 'Stage a tote after opening the next shift.',false end; return Rules.tote(s) end)
-bind('Phone',function(now)
+bind('Register',function(now,_p) return register(now) end)
+bind('Stock',function(_now,_p) if status=='closed' then return 'Restock after opening the next shift.',false end; return Rules.restock(s) end)
+bind('Tote',function(_now,_p) if status=='closed' then return 'Stage a tote after opening the next shift.',false end; return Rules.tote(s) end)
+bind('Phone',function(now,p)
     if status=='closed' then
-        local before=s.cash
-        local text,success
-        if s.upgrades then text,success=Rules.signage(s) else text,success=Rules.prepare(s) end
-        if s.cash~=before then checkpoint() end
-        return text,success
+        shopOpened:FireClient(p)
+        return nil,true
     end
     return Rules.call(s,now)
 end)
-bind('Freezer',function(_now: number) return Rules.transfer(s) end)
+bind('Freezer',function(_now,_p) return Rules.transfer(s) end)
+for _,entry in Catalog.ordered do
+    local id=entry.id
+    bindPrompt(shopPrompts[id],function(_now,_p)
+        if status~='closed' then return 'Upgrades are only available between shifts.',false end
+        local text,success=Rules.purchase(s,id)
+        if success then checkpoint() end
+        return text,success
+    end)
+end
 local function join(p: Player)
     if admitted[p] then return end
     if lobbyCount>=joinLimit then p:Kick('Corner Shift is for a group of up to four players.'); return end
@@ -267,7 +294,7 @@ local function join(p: Player)
             profile=opened
             if loaded then
                 s.cash=loaded.cash; s.groceries=loaded.groceries; s.frozen=loaded.frozen; s.days=loaded.day
-                s.upgrades=loaded.cooling; s.signage=loaded.express; status='closed'
+                s.owned=loaded.owned; status='closed'
                 news('Welcome back. Open the next shift at the board or purchase an upgrade at the service desk.')
             else
                 news('Open at the shift board. Stage a tote before the evening rush if you want a backup.')
