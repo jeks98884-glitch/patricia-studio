@@ -37,10 +37,11 @@ local doorway=V(-1.5,.36,-17)
 local inside=V(-1.5,.36,-13)
 local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
-type Piece={part: Part,offset: Vector3,swing: number?,rot: CFrame?}
-type Mood='neutral' | 'happy' | 'angry' | 'worried'
+type Piece={part: Part,offset: Vector3,swing: number?,pivot: Vector3?}
+type Mood='neutral' | 'happy' | 'delighted' | 'angry' | 'worried' | 'impatient' | 'unsure'
 type Customer={name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,readyAt: number,
-    leaving: boolean,impatient: boolean,reaction: TextLabel,moods: {[string]: {Part}},patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
+    leaving: boolean,impatient: boolean,reaction: TextLabel,face: Face,mood: Mood,nextBlink: number,blinkUntil: number,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
+type Face={set: (Mood) -> (),blink: (boolean) -> ()}
 type Order={time: number,id: number,cold: boolean,vip: boolean,quantity: number}
 type Action=(number, Player) -> (string?, boolean)
 local s=Rules.new()
@@ -124,132 +125,230 @@ local function publish()
     stations.Breaker.Enabled=powerUntil>0 and status=='open'
 end
 local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
-local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
-local complexions={RGB(210,158,122),RGB(149,104,83),RGB(221,175,143),RGB(118,80,68)}
-local function figure(index: number,pos: Vector3,name: string,crew: Color3?): (Model,{Piece},TextLabel,{[string]: {Part}})
+local jackets={RGB(196,40,28),RGB(13,105,172),RGB(75,151,75),RGB(105,64,40),RGB(245,205,48),RGB(98,37,209),RGB(218,133,65)}
+local complexions={RGB(245,205,48),RGB(234,184,146),RGB(204,142,105),RGB(149,104,83),RGB(105,64,40)}
+type Look={eyeH: {number},pupil: number,lookX: number,lookY: number,browY: {number},browRot: {number},lid: boolean,
+    mouth: string,mouthRot: number,mouthX: number,blush: number,arcs: boolean}
+local looks: {[string]: Look}={
+    neutral={eyeH={64,64},pupil=1,lookX=0,lookY=2,browY={-52,-52},browRot={0,0},lid=false,mouth='line',mouthRot=0,mouthX=0,blush=1,arcs=false},
+    happy={eyeH={58,58},pupil=1.12,lookX=0,lookY=0,browY={-58,-58},browRot={4,-4},lid=false,mouth='smile',mouthRot=0,mouthX=0,blush=.42,arcs=false},
+    delighted={eyeH={58,58},pupil=1,lookX=0,lookY=0,browY={-64,-64},browRot={-6,6},lid=false,mouth='grin',mouthRot=0,mouthX=0,blush=.3,arcs=true},
+    worried={eyeH={74,74},pupil=.78,lookX=0,lookY=-3,browY={-54,-54},browRot={-22,22},lid=false,mouth='frownSoft',mouthRot=0,mouthX=0,blush=1,arcs=false},
+    impatient={eyeH={30,30},pupil=1,lookX=11,lookY=4,browY={-40,-40},browRot={0,0},lid=true,mouth='line',mouthRot=6,mouthX=8,blush=1,arcs=false},
+    angry={eyeH={46,46},pupil=.88,lookX=0,lookY=3,browY={-42,-42},browRot={24,-24},lid=true,mouth='frownHard',mouthRot=0,mouthX=0,blush=.7,arcs=false},
+    unsure={eyeH={64,50},pupil=1,lookX=9,lookY=-2,browY={-62,-46},browRot={-12,10},lid=false,mouth='line',mouthRot=-9,mouthX=10,blush=1,arcs=false},
+}
+type Eye={eye: Frame,iris: Frame,pupil: Frame,glint: Frame,closed: Frame,happyEye: Frame,lid: Frame,lash: Frame,brow: Frame,cx: number,cy: number,side: number,idx: number}
+local function box(parent: GuiObject,w: number,h: number,x: number,y: number,color: Color3,round: boolean): Frame
+    local f=Instance.new('Frame'); f.AnchorPoint=Vector2.new(.5,.5); f.Size=UDim2.fromOffset(w,h); f.Position=UDim2.fromOffset(x,y)
+    f.BackgroundColor3=color; f.BorderSizePixel=0
+    if round then local c=Instance.new('UICorner'); c.CornerRadius=UDim.new(.5,0); c.Parent=f end
+    f.Parent=parent
+    return f
+end
+-- A thick half ring. down=true shows the lower half (smile), false the upper half (frown or closed happy eye).
+local function arc(parent: GuiObject,w: number,h: number,thick: number,x: number,y: number,color: Color3,down: boolean): Frame
+    local clip=Instance.new('Frame'); clip.AnchorPoint=Vector2.new(.5,.5); clip.Size=UDim2.fromOffset(w,h); clip.Position=UDim2.fromOffset(x,y)
+    clip.BackgroundTransparency=1; clip.BorderSizePixel=0; clip.ClipsDescendants=true; clip.Parent=parent
+    local d=w*1.2
+    local ring=Instance.new('Frame'); ring.AnchorPoint=Vector2.new(.5,0); ring.Size=UDim2.fromOffset(d,d)
+    ring.Position=UDim2.fromOffset(w/2,if down then -d/2 else h-d/2); ring.BackgroundTransparency=1; ring.BorderSizePixel=0
+    local c=Instance.new('UICorner'); c.CornerRadius=UDim.new(.5,0); c.Parent=ring
+    local st=Instance.new('UIStroke'); st.Thickness=thick; st.Color=color; st.Parent=ring
+    ring.Parent=clip
+    return clip
+end
+local function buildFace(head: Part,skin: Color3,hair: Color3,lip: Color3,irisColor: Color3,lashes: boolean): Face
+    local gui=Instance.new('SurfaceGui'); gui.Name='Face'; gui.Face=Enum.NormalId.Front
+    gui.SizingMode=Enum.SurfaceGuiSizingMode.FixedSize; gui.CanvasSize=Vector2.new(400,200)
+    gui.LightInfluence=.85; gui.MaxDistance=70; gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; gui.Parent=head
+    local ink=RGB(36,28,26); local white=RGB(250,248,242)
+    local eyes: {Eye}={}
+    for i,side in {-1,1} do
+        local cx=200+side*72; local cy=90
+        local eye=box(gui,58,64,cx,cy,white,true); eye.ClipsDescendants=true
+        local rim=Instance.new('UIStroke'); rim.Thickness=2.5; rim.Color=ink; rim.Transparency=.35; rim.Parent=eye
+        local iris=box(eye,38,44,29,32,irisColor,true); local pupil=box(iris,22,26,19,22,ink,true)
+        local glint=box(iris,10,10,26,12,white,true)
+        local closed=box(gui,60,9,cx,cy+4,ink,true); closed.Visible=false
+        local happyEye=arc(gui,62,28,10,cx,cy+8,ink,false); happyEye.Visible=false
+        local lid=box(gui,68,(if lashes then 8 else 7),cx,cy-26,ink,true); lid.Visible=lashes
+        local lash=box(gui,20,6,cx+side*32,cy-30,ink,true); lash.Visible=lashes; lash.Rotation=-side*30
+        local brow=box(gui,70,12,cx,cy-52,hair,true)
+        table.insert(eyes,{eye=eye,iris=iris,pupil=pupil,glint=glint,closed=closed,happyEye=happyEye,lid=lid,lash=lash,brow=brow,cx=cx,cy=cy,side=side,idx=i})
+    end
+    local nose=box(gui,22,14,200,122,skin:Lerp(RGB(120,60,45),.38),true); nose.BackgroundTransparency=.45
+    local blushColor=RGB(224,106,106)
+    local blushes: {Frame}={}
+    for _,side in {-1,1} do
+        local b=box(gui,50,26,200+side*112,132,blushColor,true); b.BackgroundTransparency=1; table.insert(blushes,b)
+    end
+    local mouths: {[string]: GuiObject}={}
+    mouths.line=box(gui,46,10,200,152,lip,true)
+    mouths.smile=arc(gui,96,34,10,200,140,lip,true)
+    mouths.frownSoft=arc(gui,60,20,8,200,156,lip,false)
+    mouths.frownHard=arc(gui,76,26,10,200,157,lip,false)
+    local grin=Instance.new('Frame'); grin.AnchorPoint=Vector2.new(.5,.5); grin.Size=UDim2.fromOffset(92,48); grin.Position=UDim2.fromOffset(200,146)
+    grin.BackgroundTransparency=1; grin.ClipsDescendants=true; grin.Parent=gui
+    box(grin,92,96,46,0,RGB(86,28,34),true); box(grin,84,14,46,8,white,false)
+    box(grin,46,26,46,44,RGB(224,110,120),true)
+    mouths.grin=grin
+    for _,m in mouths do m.Visible=false end
+    local mood: Mood='neutral'; local shut=false
+    local function render()
+        local look=looks[mood] or looks.neutral
+        for _,e in eyes do
+            local h=look.eyeH[e.idx]
+            local open=not look.arcs and not shut
+            e.eye.Visible=open; e.closed.Visible=shut and not look.arcs; e.happyEye.Visible=look.arcs
+            e.eye.Size=UDim2.fromOffset(58,h)
+            e.iris.Size=UDim2.fromOffset(38*look.pupil,44*look.pupil)
+            e.iris.Position=UDim2.new(.5,look.lookX,.5,look.lookY)
+            e.pupil.Position=UDim2.fromScale(.5,.5); e.glint.Position=UDim2.fromScale(.68,.3)
+            e.lid.Visible=(look.lid or lashes) and not look.arcs
+            e.lid.Position=UDim2.fromOffset(e.cx,e.cy-h/2+3)
+            e.lid.Rotation=if look.lid and mood=='angry' then -e.side*13 else 0
+            e.lash.Visible=lashes and not look.arcs
+            e.lash.Position=UDim2.fromOffset(e.cx+e.side*32,e.cy-h/2-1)
+            e.brow.Position=UDim2.fromOffset(e.cx,90+look.browY[e.idx]); e.brow.Rotation=look.browRot[e.idx]
+        end
+        for _,b in blushes do b.BackgroundTransparency=look.blush end
+        for name,m in mouths do m.Visible=name==look.mouth end
+        mouths.line.Rotation=look.mouthRot; mouths.line.Position=UDim2.fromOffset(200+look.mouthX,152)
+        mouths.line.Size=UDim2.fromOffset(if mood=='impatient' then 36 else 46,10)
+    end
+    render()
+    return {
+        set=function(m: Mood) if m~=mood then mood=m; render() end end,
+        blink=function(on: boolean) if on~=shut then shut=on; render() end end,
+    }
+end
+local function figure(index: number,pos: Vector3,name: string,crew: Color3?): (Model,{Piece},TextLabel,Face)
     local m=Instance.new('Model'); m.Name=name
-    local function piece(label: string,z: Vector3,offset: Vector3,col: Color3,shape: Enum.PartType?): Piece
-        local p=Instance.new('Part'); p.Name=label; p.Anchored=true; p.Size=z; p.CFrame=C(pos+offset)
-        p.Color=col; p.Material=Enum.Material.SmoothPlastic; p.CanCollide=false; p.CanQuery=false; p.CanTouch=false; p.CastShadow=false
+    local list: {Piece}={}
+    local skin=complexions[index%#complexions+1]; local coat=jackets[index%#jackets+1]
+    local style=(index-1)%5
+    local denim=RGB(52,80,122)
+    local trousers={RGB(48,52,60),RGB(35,64,110),RGB(94,80,58),RGB(70,70,76)}
+    local hairColors={RGB(40,28,22),RGB(112,70,40),RGB(24,22,22),RGB(190,140,70),RGB(150,60,40)}
+    local dark=if style==4 then denim else trousers[index%#trousers+1]
+    local hair=hairColors[(index+2)%#hairColors+1]
+    local trim=coat:Lerp(RGB(30,34,40),.35)
+    local light=coat:Lerp(RGB(250,250,245),.7)
+    local width=if style==0 then .96 elseif style==3 then 1.04 else 1
+    local height=if style==1 then .96 elseif style==4 then 1.02 else 1
+    local k=.92
+    local sc=V(width*k,height*k,k)
+    local function add(label: string,size: Vector3,offset: Vector3,color: Color3,shape: Enum.PartType?,swing: number?,pivot: Vector3?): Piece
+        local p=Instance.new('Part'); p.Name=label; p.Anchored=true; p.Size=size*sc; p.CFrame=C(pos+offset*sc)
+        p.Color=color; p.Material=Enum.Material.SmoothPlastic; p.CanCollide=false; p.CanQuery=false; p.CanTouch=false; p.CastShadow=false
         p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth
         if shape then p.Shape=shape end
-        p.Parent=m; return {part=p,offset=offset,swing=nil,rot=nil}
-    end
-    local skin=complexions[index%#complexions+1]; local coat=jackets[index%#jackets+1]
-    local trousers={RGB(43,48,54),RGB(55,69,92),RGB(84,74,58)}
-    local hairColors={RGB(55,40,31),RGB(130,84,55),RGB(32,29,27),RGB(168,124,71)}
-    local dark=trousers[index%#trousers+1]; local hair=hairColors[(index-1)%#hairColors+1]
-    local list: {Piece}={}
-    local style=(index-1)%5
-    local width=if style==0 then .93 elseif style==3 then 1.08 else 1
-    local height=if style==1 then .94 elseif style==4 then 1.03 else 1
-    local lining=coat:Lerp(RGB(36,44,52),.32)
-    local function add(label: string,size: Vector3,offset: Vector3,color: Color3,shape: Enum.PartType?,swing: number?): Piece
-        local a=piece(label,V(size.X*width,size.Y*height,size.Z),V(offset.X*width,offset.Y*height,offset.Z),color,shape)
-        a.swing=swing
+        p.Parent=m
+        local a: Piece={part=p,offset=offset*sc,swing=swing,pivot=if pivot then pivot*sc else nil}
         table.insert(list,a)
         return a
     end
-    add(if style==0 then 'Canvas workwear' elseif style==3 then 'Padded jacket' else 'Zip jacket',V(1.56,1.55,.78),V(0,2.9,0),coat)
-    if crew then
-        add('Apron',V(1.2,1.25,.1),V(0,2.72,-.42),crew)
-        add('Apron strap',V(1.58,.1,.82),V(0,3.45,0),crew)
-    end
-    add('Zip',V(.067,1.16,.047),V(0,2.95,-.398),RGB(198,187,152))
-    add('Collar',V(.72,.23,.65),V(0,3.67,-.02),lining,Enum.PartType.Ball)
-    if style==0 or style==2 then
-        add('Chest pocket',V(.35,.29,.045),V(.43,3.14,-.397),lining)
+    -- Classic blocky body: 2x2x1 torso, 1x2x1 limbs, big head.
+    add('Torso',V(2,2,1),V(0,3,0),coat)
+    add('Belt',V(2.04,.24,1.04),V(0,2.12,0),RGB(38,38,42))
+    add('Neck',V(.7,.2,.6),V(0,4.04,0),skin)
+    if style==0 then
+        add('Hood',V(1.7,.46,.5),V(0,3.9,.42),trim)
+        add('Hoodie pocket',V(1.2,.5,.06),V(0,2.5,-.52),trim)
+        for _,x in {-.22,.22} do add('Drawstring',V(.06,.5,.05),V(x,3.62,-.52),light) end
+    elseif style==1 then
+        for _,y in {2.45,2.95,3.45} do add('Stripe',V(2.03,.22,1.03),V(0,y,0),light) end
+    elseif style==2 then
+        add('Zip',V(.1,1.85,.06),V(0,3,-.52),RGB(214,204,170))
+        add('Chest pocket',V(.5,.42,.06),V(.5,3.4,-.52),trim)
+        add('Lapel',V(1.2,.24,1.05),V(0,3.9,0),trim)
     elseif style==3 then
-        for _,y in {2.61,3.11} do add('Jacket seam',V(1.49,.027,.027),V(0,y,-.398),lining) end
-    end
-    local head=add('Head',V(.91,1.06,.89),V(0,4.35,0),skin,Enum.PartType.Ball)
-    local moods: {[string]: {Part}}={neutral={},happy={},angry={},worried={}}
-    local function expr(mood: Mood,label: string,size: Vector3,offset: Vector3,color: Color3,shape: Enum.PartType?,rot: CFrame?): Piece
-        local a=add(label,size,offset,color,shape)
-        a.rot=rot
-        if mood~='neutral' then a.part.Transparency=1 end
-        table.insert(moods[mood],a.part)
-        return a
-    end
-    local cheek=skin:Lerp(RGB(214,104,98),.34)
-    local lip=skin:Lerp(RGB(120,52,52),.62)
-    local ink=RGB(38,30,28)
-    add('Nose bridge',V(.12,.2,.1),V(0,4.38,-.43),skin:Lerp(RGB(170,99,81),.08),Enum.PartType.Ball)
-    add('Nose tip',V(.17,.15,.13),V(0,4.28,-.45),skin:Lerp(RGB(170,99,81),.2),Enum.PartType.Ball)
-    for _,d in {-1,1} do
-        add('Nostril',V(.04,.035,.03),V(d*.045,4.245,-.505),ink:Lerp(skin,.45),Enum.PartType.Ball)
-        add('Ear',V(.12,.25,.15),V(d*.46,4.33,.02),skin,Enum.PartType.Ball)
-        add('Cheek',V(.2,.12,.07),V(d*.25,4.21,-.38),cheek,Enum.PartType.Ball)
-        -- Eye: sclera, iris, pupil, a catch-light and a skin-toned upper lid.
-        add('Eye white',V(.17,.17,.11),V(d*.158,4.41,-.395),RGB(244,240,230),Enum.PartType.Ball)
-        add('Iris',V(.105,.115,.07),V(d*.158,4.41,-.443),complexions[(index*2)%#complexions+1]:Lerp(RGB(60,92,74),.6),Enum.PartType.Ball)
-        add('Pupil',V(.058,.066,.05),V(d*.158,4.41,-.468),ink,Enum.PartType.Ball)
-        add('Catch light',V(.026,.026,.02),V(d*.158+.026,4.44,-.489),RGB(255,255,255),Enum.PartType.Ball)
-        add('Upper lid',V(.185,.07,.12),V(d*.158,4.485,-.39),skin:Lerp(RGB(90,50,40),.12),Enum.PartType.Ball)
-        add('Lower lash line',V(.15,.016,.05),V(d*.158,4.335,-.43),skin:Lerp(RGB(90,50,40),.28),Enum.PartType.Ball)
-        expr('neutral','Eyebrow',V(.15,.034,.045),V(d*.158,4.545,-.395),hair,Enum.PartType.Ball)
-        expr('happy','Raised eyebrow',V(.15,.034,.045),V(d*.158,4.57,-.39),hair,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(-d*7)))
-        expr('angry','Angry eyebrow',V(.17,.045,.05),V(d*.15,4.53,-.4),hair,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(d*24)))
-        expr('worried','Worried eyebrow',V(.15,.036,.045),V(d*.158,4.56,-.392),hair,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(-d*18)))
-    end
-    expr('neutral','Mouth',V(.17,.034,.046),V(0,4.15,-.412),lip,Enum.PartType.Ball)
-    for i,x in {-.12,-.06,0,.06,.12} do
-        local y={4.205,4.165,4.145,4.165,4.205}
-        expr('happy','Smile',V(.062,.045,.05),V(x,y[i],-.404),lip,Enum.PartType.Ball)
-    end
-    expr('happy','Teeth',V(.15,.03,.04),V(0,4.17,-.412),RGB(246,242,232),Enum.PartType.Ball)
-    for i,x in {-.11,-.055,0,.055,.11} do
-        local y={4.11,4.14,4.155,4.14,4.11}
-        expr('angry','Frown',V(.06,.04,.05),V(x,y[i],-.405),lip,Enum.PartType.Ball)
-    end
-    expr('worried','Wobbly mouth',V(.12,.04,.046),V(0,4.14,-.412),lip,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(6)))
-    expr('worried','Worried mouth corner',V(.045,.04,.045),V(.075,4.165,-.405),lip,Enum.PartType.Ball)
-    local hairStyle=(index-1)%4
-    if hairStyle==1 then
-        add('Canvas cap',V(1.02,.37,.95),V(0,4.74,.028),lining,Enum.PartType.Ball)
-        add('Cap bill',V(.79,.088,.48),V(0,4.65,-.414),lining,Enum.PartType.Ball)
-    elseif hairStyle==3 then
-        add('Knit beanie',V(.96,.53,.93),V(0,4.72,.028),lining,Enum.PartType.Ball)
-        add('Knit band',V(.98,.105,.91),V(0,4.59,.04),coat,Enum.PartType.Ball)
+        add('Logo plate',V(.78,.78,.06),V(0,3.2,-.52),light)
+        add('Logo mark',V(.4,.4,.07),V(0,3.2,-.53),trim)
     else
-        add('Hair',V(.95,.55,.90),V(0,4.66,.059),hair,Enum.PartType.Ball)
-        if hairStyle==0 then
-            add('Side swept fringe',V(.52,.23,.30),V(-.14,4.64,-.31),hair,Enum.PartType.Ball)
-        else
-            add('Hair bun',V(.42,.48,.43),V(0,4.68,.485),hair,Enum.PartType.Ball)
+        add('Overall bib',V(1.3,1.0,.06),V(0,2.75,-.52),denim)
+        for _,x in {-.55,.55} do add('Overall strap',V(.24,1.0,1.06),V(x,3.5,0),denim) end
+        add('Bib pocket',V(.5,.3,.07),V(0,2.9,-.53),RGB(36,58,92))
+    end
+    if crew then
+        add('Apron',V(1.5,1.35,.1),V(0,2.7,-.54),crew)
+        add('Apron strap',V(2.06,.14,1.06),V(0,3.44,0),crew)
+        add('Apron pocket',V(.8,.4,.12),V(0,2.5,-.58),crew:Lerp(RGB(0,0,0),.18))
+    end
+    local head=add('Head',V(2.3,1.15,1.15),V(0,4.6,0),skin)
+    local mesh=Instance.new('SpecialMesh'); mesh.MeshType=Enum.MeshType.Head; mesh.Scale=V(1.25,1.25,1.25); mesh.Parent=head.part
+    local lip=if crew then RGB(196,84,96) else skin:Lerp(RGB(120,52,52),.55)
+    local face=buildFace(head.part,skin,hair,lip,RGB(70,110,140):Lerp(RGB(90,70,45),(index%3)/3),crew~=nil)
+    local hairStyle=(index-1)%5
+    if crew then hairStyle=if index%2==0 then 2 else 0 end
+    local capColor=coat:Lerp(RGB(25,28,34),.2)
+    if hairStyle==1 then
+        add('Cap',V(2.42,.5,1.28),V(0,5.24,.03),capColor)
+        add('Cap bill',V(1.9,.1,.8),V(0,5.06,-.82),capColor)
+        add('Hair back',V(2.34,.6,.26),V(0,4.82,.6),hair)
+    elseif hairStyle==3 then
+        add('Beanie',V(2.42,.75,1.28),V(0,5.3,.03),capColor)
+        add('Beanie cuff',V(2.48,.26,1.34),V(0,5.02,.03),light)
+        add('Pom',V(.5,.5,.5),V(0,5.82,.03),light,Enum.PartType.Ball)
+        add('Hair back',V(2.3,.5,.25),V(0,4.8,.6),hair)
+    elseif hairStyle==4 then
+        add('Curls',V(2.7,.95,1.5),V(0,5.45,.1),hair,Enum.PartType.Ball)
+        add('Side curl',V(.4,.9,.8),V(-1.18,4.75,.2),hair,Enum.PartType.Ball)
+        add('Side curl',V(.4,.9,.8),V(1.18,4.75,.2),hair,Enum.PartType.Ball)
+    else
+        add('Hair top',V(2.36,.34,1.24),V(0,5.2,.03),hair)
+        add('Hair back',V(2.36,1.0,.3),V(0,4.72,.58),hair)
+        add('Fringe',V(1.45,.2,.2),V(-.3,5.1,-.58),hair)
+        if hairStyle==2 then
+            add('Ponytail',V(.55,1.3,.5),V(0,4.5,.98),hair)
+            add('Hair tie',V(.6,.14,.55),V(0,5.0,.9),RGB(196,40,28))
         end
     end
-    if crew then add('Long hair',V(.92,1.3,.34),V(0,4.1,.43),hair,Enum.PartType.Ball) end
-    local basket=index%3==1 and not crew
-    if basket then
-        local bin=RGB(47,103,100)
-        add('Basket base',V(.72,.13,.61),V(1.06,1.73,-.17),bin,nil,-1)
-        for _,d in {-1,1} do
-            add('Basket rim',V(.76,.28,.075),V(1.06,1.91,-.17+d*.30),bin,nil,-1)
-        end
-        add('Basket grip',V(.65,.07,.09),V(1.06,2.12,-.17),RGB(161,170,154),nil,-1)
+    if crew then
+        add('Long hair',V(2.34,2.0,.34),V(0,4.0,.64),hair)
+        for _,d in {-1,1} do add('Side lock',V(.28,1.1,.9),V(d*1.19,4.4,.1),hair) end
     end
+    local shortSleeve=style==1 or style==3
     for _,d in {-1,1} do
-        add('Sleeve',V(.34,1.20,.52),V(d*.94,2.96,0),coat,nil,-d)
-        add('Hand',V(.278,.28,.29),V(d*.94,2.25,0),skin,Enum.PartType.Ball,-d)
-        add('Trousers',V(.65,1.67,.71),V(d*.36,1.28,0),dark,nil,d)
-        add('Shoe',V(.66,.397,.83),V(d*.36,.2475,-.13),lining,nil,d)
-        add('Sole',V(.66,.067,.86),V(d*.36,.034,-.13),RGB(198,185,157),nil,d)
+        local shoulder=V(d*1.52,3.95,0)
+        if shortSleeve then
+            add('Sleeve',V(1.02,.8,1.02),V(d*1.52,3.6,0),coat,nil,-d,shoulder)
+            add('Forearm',V(.98,1.2,.98),V(d*1.52,2.6,0),skin,nil,-d,shoulder)
+        else
+            add('Sleeve',V(1.02,1.55,1.02),V(d*1.52,3.22,0),coat,nil,-d,shoulder)
+            add('Hand',V(.96,.45,.96),V(d*1.52,2.22,0),skin,nil,-d,shoulder)
+        end
+        local hip=V(d*.5,2,0)
+        if style==3 then
+            add('Shorts',V(1.02,1.0,1.02),V(d*.5,1.5,0),dark,nil,d,hip)
+            add('Calf',V(.98,.6,.98),V(d*.5,.7,0),skin,nil,d,hip)
+        else
+            add('Trousers',V(1.02,1.6,1.02),V(d*.5,1.2,0),dark,nil,d,hip)
+        end
+        add('Shoe',V(1.04,.4,1.14),V(d*.5,.2,-.06),RGB(236,236,232):Lerp(coat,.18),nil,d,hip)
+        add('Sole',V(1.06,.1,1.16),V(d*.5,.05,-.06),RGB(40,40,44),nil,d,hip)
+    end
+    if index%3==1 and not crew then
+        local bin=RGB(47,103,100); local shoulder=V(1.52,3.95,0)
+        add('Basket',V(1.1,.55,.95),V(1.52,1.52,0),bin,nil,-1,shoulder)
+        add('Basket rim',V(1.16,.1,1.01),V(1.52,1.84,0),RGB(161,170,154),nil,-1,shoulder)
+        add('Basket handle',V(.12,.12,.85),V(1.52,2.1,0),RGB(161,170,154),nil,-1,shoulder)
     end
     local g=Instance.new('BillboardGui'); g.AlwaysOnTop=false; g.Size=UDim2.fromOffset(116,23)
-    g.StudsOffset=V(0,.78,0); g.MaxDistance=22; g.Parent=head.part
+    g.StudsOffset=V(0,1.15,0); g.MaxDistance=22; g.Parent=head.part
     local t=Instance.new('TextLabel'); t.Size=UDim2.fromScale(1,1); t.BackgroundTransparency=.22
     t.BackgroundColor3=RGB(28,39,45); t.TextColor3=RGB(247,226,192); t.Font=Enum.Font.GothamMedium; t.TextSize=13
     t.Text=name; t.Parent=g
     local corner=Instance.new('UICorner'); corner.CornerRadius=UDim.new(0,6); corner.Parent=t
     local bubble=Instance.new('BillboardGui'); bubble.Name='Customer reaction'; bubble.Size=UDim2.fromOffset(150,28)
-    bubble.StudsOffset=V(0,1.46,0); bubble.MaxDistance=27; bubble.Parent=head.part
+    bubble.StudsOffset=V(0,1.85,0); bubble.MaxDistance=27; bubble.Parent=head.part
     local reaction=Instance.new('TextLabel'); reaction.Size=UDim2.fromScale(1,1); reaction.Visible=false
     reaction.BackgroundColor3=RGB(28,39,45); reaction.BackgroundTransparency=.15
     reaction.Font=Enum.Font.GothamBold; reaction.TextSize=14; reaction.Parent=bubble
     local bubbleCorner=Instance.new('UICorner'); bubbleCorner.CornerRadius=UDim.new(0,7); bubbleCorner.Parent=reaction
     m.Parent=actors
-    return m,list,reaction,moods
+    return m,list,reaction,face
 end
 local function route(n: Customer,path: {Vector3})
     n.path=table.clone(path); n.ready=false
@@ -274,20 +373,23 @@ end
 local function admit(order: Order,now: number)
     local name=names[(order.id-1)%#names+1]
     local pos=gone+V((order.id%2)*1.5,0,0)
-    local model,parts,reaction,moods=figure(order.id,pos,name)
+    local model,parts,reaction,face=figure(order.id,pos,name)
     local n: Customer={name=name,cold=order.cold,vip=order.vip,quantity=order.quantity,pos=pos,approach=V(-1.5,.36,-25.6),
-        joined=false,ready=false,readyAt=0,leaving=false,impatient=false,reaction=reaction,moods=moods,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
+        joined=false,ready=false,readyAt=0,leaving=false,impatient=false,reaction=reaction,face=face,mood='neutral',nextBlink=clock()+1+math.random()*3,blinkUntil=0,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
         phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
     table.insert(customers,n); table.insert(line,n); arrange()
 end
 local function pose(n: Customer,moving: boolean)
     local frame=CFrame.lookAt(n.pos,n.pos+n.heading)
+    local bob=if moving then math.abs(math.sin(n.phase))*.09 else 0
+    local angle=if moving then math.sin(n.phase)*.62 else 0
     for _,p in n.parts do
-        local stride=if moving then math.sin(n.phase)*(p.swing or 0)*.22 else 0
-        p.part.CFrame=frame*C(p.offset+V(0,math.abs(stride)*.21,stride))*(p.rot or CFrame.identity)
+        local local_=if moving and p.swing and p.pivot then C(p.pivot)*CFrame.Angles(angle*p.swing,0,0)*C(p.offset-p.pivot) else C(p.offset)
+        p.part.CFrame=frame*C(0,bob,0)*local_
     end
 end
 local function stepActors(dt: number)
+    local now=clock()
     for i=#customers,1,-1 do
         local n=customers[i]; local goal=n.path[1]
         if goal then
@@ -302,7 +404,10 @@ local function stepActors(dt: number)
                 n.heading=delta.Unit; n.pos+=n.heading*6.9*dt; n.phase+=dt*11
             end
             pose(n,#n.path>0)
-        elseif n.leaving then
+        end
+        if n.blinkUntil>0 and now>=n.blinkUntil then n.blinkUntil=0; n.face.blink(false)
+        elseif n.blinkUntil==0 and now>=n.nextBlink then n.blinkUntil=now+.13; n.nextBlink=now+2.2+math.random()*3.2; n.face.blink(true) end
+        if not goal and n.leaving then
             n.model:Destroy(); table.remove(customers,i)
         end
     end
@@ -334,9 +439,7 @@ local function start()
     news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
 end
 local function setMood(n: Customer,mood: Mood)
-    for name,list in n.moods do
-        for _,part in list do part.Transparency=if name==mood then 0 else 1 end
-    end
+    n.mood=mood; n.face.set(mood)
 end
 local function react(n: Customer,text: string,color: Color3,mood: Mood?)
     if mood then setMood(n,mood) end
@@ -369,8 +472,8 @@ local function releaseCarry(p: Player)
     carrying[p]=nil
     if p.Parent then carryLabel(p) end
 end
-local function complete(n: Customer,price: number)
-    react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185),'happy')
+local function complete(n: Customer,price: number,mood: Mood?)
+    react(n,if mood=='unsure' then ('Hmm, okay.  +$%d'):format(price) else ('Thanks!  +$%d'):format(price),RGB(153,232,185),mood or 'happy')
     removeLine(1)
 end
 local function register(p: Player): (string, boolean)
@@ -383,7 +486,7 @@ local function register(p: Player): (string, boolean)
     local sold,text,price=Rules.give(s,n.cold,c.cold,c.count,n.vip,n.quantity)
     if sold and price then
         c.count-=n.quantity; showCarry(p,c); carryLabel(p)
-        complete(n,price)
+        complete(n,price,if c.cold~=n.cold then 'unsure' elseif n.vip or n.quantity>1 or price>=8 then 'delighted' else 'happy')
     end
     return text,sold
 end
@@ -483,9 +586,9 @@ local crew: {[string]: Staff}={}
 local function syncCrew(now: number)
     for id,def in crewDefs do
         if s.owned[id] and not crew[id] then
-            local model,parts,reaction,moods=figure(def.index,def.home,def.name,def.apron)
+            local model,parts,reaction,face=figure(def.index,def.home,def.name,def.apron)
             local member: Customer={name=def.name,cold=false,vip=false,quantity=1,pos=def.home,approach=def.home,joined=true,ready=true,readyAt=0,
-                leaving=false,impatient=false,reaction=reaction,moods=moods,patience=math.huge,phase=0,heading=def.facing,path={},goal=nil,model=model,parts=parts}
+                leaving=false,impatient=false,reaction=reaction,face=face,mood='neutral',nextBlink=clock()+1+math.random()*3,blinkUntil=0,patience=math.huge,phase=0,heading=def.facing,path={},goal=nil,model=model,parts=parts}
             table.insert(customers,member); pose(member,false)
             crew[id]={member=member,home=def.home,busyUntil=now+3,pending=0,task=0}
         end
@@ -654,6 +757,8 @@ RunService.Heartbeat:Connect(function(dt)
             local guest=line[i]
             if now>=guest.patience then
                 react(guest,'I’m out.',RGB(255,162,128),'angry'); Rules.walkout(s,1); removeLine(i)
+            elseif guest.joined and guest.mood=='neutral' and now>=guest.patience-17 then
+                setMood(guest,'impatient')
             elseif guest.joined and not guest.impatient and now>=guest.patience-7 then
                 guest.impatient=true; react(guest,'Any minute now?',RGB(255,213,140),'worried')
             end
