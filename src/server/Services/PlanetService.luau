@@ -28,7 +28,7 @@ planets.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 planets.Parent = universe
 folder(universe, "SpaceEnvironment")
 
-function PlanetService.create(player: Player, seed: number?, stage: number?): Part
+function PlanetService.create(player: Player, seed: number?, stage: number?, discoveries: number?): Part
     if records[player] then return records[player].anchor end
     local slot = 1
     while slots[slot] do slot += 1 end
@@ -47,6 +47,7 @@ function PlanetService.create(player: Player, seed: number?, stage: number?): Pa
     anchor:SetAttribute("OwnerName", player.DisplayName)
     anchor:SetAttribute("Seed", seed or Geometry.seedForUser(player.UserId))
     anchor:SetAttribute("Stage", stage or Config.Stages.Rock)
+    anchor:SetAttribute("WildlifeDiscoveries", discoveries or 0)
     anchor.Parent = planets
     records[player] = { anchor = anchor, slot = slot }
     if Workspace.StreamingEnabled then

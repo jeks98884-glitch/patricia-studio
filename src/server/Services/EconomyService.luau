@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Game = require(Shared.GameConfig)
 local Economy = require(Shared.EconomyConfig)
+local Catalog = require(Shared.WildlifeCatalog)
 local Data = require(script.Parent.DataService)
 local Planets = require(script.Parent.PlanetService)
 
@@ -20,6 +21,12 @@ remote.Name = Game.Action
 remote.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
+local function publishLife(player: Player, anchor: BasePart?, discoveries: number, expeditionAt: number)
+    player:SetAttribute("WildlifeDiscoveries", discoveries)
+    player:SetAttribute("ExpeditionReadyAt", expeditionAt)
+    if anchor then anchor:SetAttribute("WildlifeDiscoveries", discoveries) end
+end
+
 function Service.add(player: Player, persistent: boolean, offline: number)
     local now = os.clock()
     states[player] = {nextAction = 0, nextHarvest = 0, ready = table.create(Economy.FragmentCount, 0), saveAt = now + Economy.SaveEvery + player.UserId % 11, passiveAt = now + Economy.PassiveEvery}
@@ -28,6 +35,7 @@ function Service.add(player: Player, persistent: boolean, offline: number)
     player:SetAttribute("Matter", profile.matter)
     player:SetAttribute("PlanetSaves", persistent)
     player:SetAttribute("OfflineMatter", offline)
+    publishLife(player, Planets.anchor(player), profile.discoveries, profile.expeditionAt)
 end
 
 function Service.remove(player: Player)
@@ -66,8 +74,29 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, fragment: any
         profile.stage += 1
         runtime.passiveAt = now + Economy.PassiveEvery
         player:SetAttribute("Matter", profile.matter)
+        if profile.stage == Economy.LifeStage then
+            profile.discoveries = Economy.FirstDiscoveries
+            publishLife(player, anchor, profile.discoveries, profile.expeditionAt)
+        end
         anchor:SetAttribute("Stage", profile.stage)
         remote:FireClient(player, "Evolved", profile.stage)
+        runtime.saveAt = math.min(runtime.saveAt, now + 4)
+    elseif action == "Expedition" and fragment == nil then
+        if profile.stage < Economy.LifeStage or profile.discoveries >= #Catalog then return end
+        local wall = os.time()
+        if profile.expeditionAt == 0 then
+            if profile.matter < Economy.ExpeditionCost then return end
+            profile.matter -= Economy.ExpeditionCost
+            profile.expeditionAt = wall + Economy.ExpeditionSeconds
+            player:SetAttribute("Matter", profile.matter)
+        elseif wall >= profile.expeditionAt then
+            profile.expeditionAt = 0
+            profile.discoveries += 1
+            remote:FireClient(player, "Discovered", profile.discoveries)
+        else
+            return
+        end
+        publishLife(player, anchor, profile.discoveries, profile.expeditionAt)
         runtime.saveAt = math.min(runtime.saveAt, now + 4)
     end
 end)

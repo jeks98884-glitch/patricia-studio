@@ -6,8 +6,9 @@ local HttpService = game:GetService("HttpService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Economy = require(Shared.EconomyConfig)
 local Geometry = require(Shared.PlanetGeometry)
+local Catalog = require(Shared.WildlifeCatalog)
 
-export type Profile = {seed: number, stage: number, matter: number, lastSeen: number}
+export type Profile = {seed: number, stage: number, matter: number, lastSeen: number, discoveries: number, expeditionAt: number}
 type Session = {profile: Profile, transient: boolean, saving: boolean, releasing: boolean, lost: boolean}
 local Data = {}
 local sessions: {[Player]: Session} = {}
@@ -25,9 +26,12 @@ local function normalize(userId: number, raw: any): Profile
     local now = os.time()
     local value = if type(raw) == "table" then raw else {}
     local seed = Geometry.seedForUser(userId)
+    local stage = int(value.stage, 1, 1, Economy.MaxStage)
     return {
+        discoveries = if stage < Economy.LifeStage then 0 else int(value.discoveries, Economy.FirstDiscoveries, Economy.FirstDiscoveries, #Catalog),
+        expeditionAt = if stage < Economy.LifeStage then 0 else int(value.expeditionAt, 0, 0, now + Economy.ExpeditionSeconds),
         seed = int(value.seed, seed, 1, 2147483646),
-        stage = int(value.stage, 1, 1, Economy.MaxStage),
+        stage = stage,
         matter = int(value.matter, 0, 0, Economy.MaxMatter),
         lastSeen = int(value.lastSeen, now, 0, now),
     }
@@ -40,6 +44,8 @@ local function record(profile: Profile, release: boolean)
         seed = profile.seed,
         stage = profile.stage,
         matter = profile.matter,
+        discoveries = profile.discoveries,
+        expeditionAt = profile.expeditionAt,
         lastSeen = now,
         leaseOwner = if release then "" else owner,
         leaseUntil = if release then 0 else now + leaseSeconds,

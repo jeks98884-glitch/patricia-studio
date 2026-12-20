@@ -9,6 +9,7 @@ local Planet = require(Controllers.PlanetController)
 local Space = require(Controllers.SpaceEnvironment)
 local Fragments = require(Controllers.FragmentController)
 local UI = require(Controllers.UIController)
+local Wildlife = require(Controllers.WildlifeController)
 
 local universe = Workspace:WaitForChild(Config.Universe)
 local worlds = universe:WaitForChild(Config.Planets)
@@ -20,6 +21,7 @@ visuals.Parent = Workspace
 local moveSky = Space.start(visuals)
 moveSky(own.Position)
 local showPlanet = Planet.start(worlds, visuals, own)
+local showWildlife = Wildlife.start(visuals, own)
 local showFragments, collect = Fragments.start(visuals, own, remote)
 local aimCamera = Camera.start(own, collect)
 local current = own
@@ -31,6 +33,7 @@ local function focus(target: BasePart)
     showFragments(target == own)
     aimCamera(target)
     showPlanet(target)
+    showWildlife(target)
     moveSky(target.Position)
     if updateHud then updateHud(target) end
 end

@@ -10,5 +10,5 @@ return table.freeze({
     Action = "PlanetAction",
     Radius = 26,
     WaterHeight = 0.35,
-    Stages = table.freeze({ Rock = 1, Hydrated = 2, Verdant = 3 }),
+    Stages = table.freeze({ Rock = 1, Hydrated = 2, Verdant = 3, Life = 4 }),
 })

@@ -1,16 +1,23 @@
 --!strict
 local Players = game:GetService("Players")
 local Input = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 local Tween = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Economy = require(Shared.EconomyConfig)
+local Catalog = require(Shared.WildlifeCatalog)
 local UI = {}
 
 local dark, violet = Color3.fromRGB(9, 15, 37), Color3.fromRGB(34, 28, 64)
 local mint, white, muted, gold = Color3.fromRGB(112, 245, 210), Color3.fromRGB(243, 247, 255), Color3.fromRGB(178, 191, 223), Color3.fromRGB(255, 206, 114)
 local strings = {
-    en = {stages = {"COSMIC ROCK", "WORLD AWAKENING", "NATURE"}, matter = "MATTER", evolve = "Evolve", noSaves = "Studio session • saving unavailable", hint = "Drag to orbit  /  Scroll to zoom  /  Click crystals", touchHint = "Drag to orbit  /  Pinch to zoom  /  Tap crystals", home = "My planet", neighbor = "Next world", complete = "This planet has reached the current final stage", visiting = "Viewing ", offline = " from offline production", evolved = "Planet evolved"},
-    ru = {stages = {"КОСМИЧЕСКИЙ КАМЕНЬ", "ЗАРОЖДЕНИЕ МИРА", "ПРИРОДА"}, matter = "МАТЕРИЯ", evolve = "Развить", noSaves = "Сессия Studio • сохранение недоступно", hint = "Тяни для вращения  /  Колесо для зума  /  Собирай кристаллы", touchHint = "Тяни для вращения  /  Своди пальцы для зума  /  Собирай кристаллы", home = "Моя планета", neighbor = "Следующий мир", complete = "Доступные этапы пройдены", visiting = "Планета игрока ", offline = " за время отсутствия", evolved = "Планета изменилась"},
+    en = {stages = {"COSMIC ROCK", "WORLD AWAKENING", "NATURE", "LIFE"}, matter = "MATTER", evolve = "Evolve", noSaves = "Studio session • saving unavailable", hint = "Drag to orbit  /  Scroll to zoom  /  Click crystals", touchHint = "Drag to orbit  /  Pinch to zoom  /  Tap crystals", home = "My planet", neighbor = "Next world", complete = "Explore your living world", visiting = "Viewing ", offline = " from offline production", evolved = "Planet evolved"},
+    ru = {stages = {"КОСМИЧЕСКИЙ КАМЕНЬ", "ЗАРОЖДЕНИЕ МИРА", "ПРИРОДА", "ЖИЗНЬ"}, matter = "МАТЕРИЯ", evolve = "Развить", noSaves = "Сессия Studio • сохранение недоступно", hint = "Тяни для вращения  /  Колесо для зума  /  Собирай кристаллы", touchHint = "Тяни для вращения  /  Своди пальцы для зума  /  Собирай кристаллы", home = "Моя планета", neighbor = "Следующий мир", complete = "Исследуй живую планету", visiting = "Планета игрока ", offline = " за время отсутствия", evolved = "Планета изменилась"},
+}
+
+local atlasWords = {
+    en = {atlas = "Atlas", title = "WILDLIFE ATLAS", close = "Close", start = "Expedition", claim = "Claim discovery", locked = "Reach the Life stage to begin expeditions", complete = "Every species discovered", unknown = "Undiscovered", active = "Expedition: %ds", found = "Discovered: "},
+    ru = {atlas = "Атлас", title = "АТЛАС ЖИВОТНЫХ", close = "Закрыть", start = "Экспедиция", claim = "Забрать открытие", locked = "Дойди до эпохи жизни, чтобы начать экспедиции", complete = "Все виды открыты", unknown = "Вид не открыт", active = "Экспедиция: %d с", found = "Открытие: "},
 }
 
 local function style(object: GuiObject, radius: number, border: Color3, transparency: number)
@@ -95,8 +102,34 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     local hint = label(dock, "InputHint", Enum.Font.GothamMedium, 11, muted, UDim2.fromOffset(12, 2), UDim2.new(1, -24, 0, 18))
     hint.TextWrapped, hint.TextTruncate = true, Enum.TextTruncate.None
     local evolve = button(dock, "Evolve", UDim2.new(1, -20, 0, 44), UDim2.fromOffset(10, 20))
-    local home = button(dock, "Home", UDim2.new(0.5, -13, 0, 44), UDim2.fromOffset(10, 68))
-    local neighbor = button(dock, "Neighbor", UDim2.new(0.5, -13, 0, 44), UDim2.new(0.5, 3, 0, 68))
+    local home = button(dock, "Home", UDim2.new(0.334, -11, 0, 44), UDim2.fromOffset(10, 68))
+    local neighbor = button(dock, "Neighbor", UDim2.new(0.401, -8, 0, 44), UDim2.new(0.334, 4, 0, 68))
+    local atlasButton = button(dock, "Atlas", UDim2.new(0.265, -14, 0, 44), UDim2.new(0.735, 4, 0, 68))
+    local overlay = Instance.new("Frame")
+    overlay.Name, overlay.Size = "AtlasOverlay", UDim2.fromScale(1, 1)
+    overlay.BackgroundColor3, overlay.BackgroundTransparency = dark, 0.20
+    overlay.Active, overlay.Visible, overlay.ZIndex = true, false, 3
+    overlay.Parent = gui
+    local atlas = panel(overlay, "WildlifeAtlas", UDim2.new(1, -26, 1, -14), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+    atlas.ZIndex, atlas.Active, atlas.BackgroundTransparency = 4, true, 0
+    local atlasSize = Instance.new("UISizeConstraint")
+    atlasSize.MaxSize, atlasSize.Parent = Vector2.new(470, 490), atlas
+    local atlasTitle = label(atlas, "AtlasTitle", Enum.Font.GothamBold, 17, white, UDim2.fromOffset(13, 9), UDim2.new(1, -110, 0, 28))
+    local atlasStats = label(atlas, "AtlasStats", Enum.Font.GothamMedium, 13, mint, UDim2.fromOffset(13, 37), UDim2.new(1, -110, 0, 16))
+    local close = button(atlas, "Close", UDim2.fromOffset(78, 44), UDim2.new(1, -90, 0, 10))
+    local list = Instance.new("ScrollingFrame")
+    list.Name, list.Size, list.Position = "Species", UDim2.new(1, -24, 1, -124), UDim2.fromOffset(12, 60)
+    list.BackgroundColor3, list.BackgroundTransparency, list.BorderSizePixel = dark, 0.25, 0
+    list.ScrollingDirection, list.ScrollBarThickness = Enum.ScrollingDirection.Y, 5
+    list.CanvasSize, list.Parent = UDim2.fromOffset(0, #Catalog * 36), atlas
+    local expedition = button(atlas, "Expedition", UDim2.new(1, -24, 0, 44), UDim2.new(0, 12, 1, -55))
+    local rows: {TextLabel} = {}
+    for i in Catalog do
+        local row = label(list, "Species" .. i, Enum.Font.GothamMedium, 14, muted, UDim2.fromOffset(10, (i - 1) * 36), UDim2.new(1, -22, 0, 36))
+        row.ZIndex = 6
+        rows[i] = row
+    end
+    atlasTitle.ZIndex, atlasStats.ZIndex, close.ZIndex, list.ZIndex, expedition.ZIndex = 5, 5, 5, 5, 5
     local progress = Instance.new("Frame")
     progress.Name, progress.BorderSizePixel = "EvolutionProgress", 0
     progress.BackgroundColor3 = mint
@@ -106,6 +139,7 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     progressCorner.CornerRadius = UDim.new(1, 0)
     progressCorner.Parent = progress
     local toast = label(gui, "Reward", Enum.Font.GothamBold, 17, mint, UDim2.new(0.5, 0, 0, 101), UDim2.new(1, -30, 0, 24))
+    toast.ZIndex = 7
     toast.AnchorPoint = Vector2.new(0.5, 0)
     toast.TextTransparency, toast.TextXAlignment = 1, Enum.TextXAlignment.Center
     local counter = Instance.new("NumberValue")
@@ -127,6 +161,37 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     end
     gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
     resize()
+
+    local function updateAtlas()
+        local words = atlasWords[lang]
+        atlasButton.Text = words.atlas
+        if not overlay.Visible then return end
+        local count = math.clamp((player:GetAttribute("WildlifeDiscoveries") :: number?) or 0, 0, #Catalog)
+        local ready = (player:GetAttribute("ExpeditionReadyAt") :: number?) or 0
+        local ownStage = (own:GetAttribute("Stage") :: number?) or 1
+        local remaining = math.max(0, ready - math.floor(Workspace:GetServerTimeNow()))
+        atlasTitle.Text, close.Text = words.title, words.close
+        atlasStats.Text = string.format("%d / %d", count, #Catalog)
+        for i, entry in Catalog do
+            local name = if i <= count then entry[lang] else words.unknown
+            rows[i].Text = string.format("%02d    %s", i, name)
+            rows[i].TextColor3 = if i <= count then white else muted
+        end
+        expedition.Active = false
+        if ownStage < Economy.LifeStage then
+            expedition.Text = words.locked
+        elseif count >= #Catalog then
+            expedition.Text = words.complete
+        elseif ready > 0 then
+            expedition.Text = if remaining == 0 then words.claim else string.format(words.active, remaining)
+            expedition.Active = remaining == 0
+        else
+            expedition.Text = string.format("%s  /  %d %s", words.start, Economy.ExpeditionCost, strings[lang].matter)
+            expedition.Active = shownMatter >= Economy.ExpeditionCost
+        end
+        expedition.BackgroundColor3 = if expedition.Active then mint else Color3.fromRGB(31, 53, 73)
+        expedition.TextColor3 = if expedition.Active then dark else white
+    end
 
     local function update()
         local words = strings[lang]
@@ -153,6 +218,7 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
         end
         evolve.BackgroundColor3 = if evolve.Active then mint else Color3.fromRGB(31, 53, 73)
         evolve.TextColor3 = if evolve.Active then dark else white
+        updateAtlas()
     end
     local function announce(text: string)
         lastToast += 1
@@ -183,6 +249,22 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     evolve.Activated:Connect(function()
         if evolve.Active and current == own then remote:FireServer("Evolve") end
     end)
+    atlasButton.Activated:Connect(function()
+        overlay.Visible, dock.Visible = true, false
+        updateAtlas()
+    end)
+    close.Activated:Connect(function() overlay.Visible, dock.Visible = false, true end)
+    expedition.Activated:Connect(function()
+        if expedition.Active then remote:FireServer("Expedition") end
+    end)
+    player:GetAttributeChangedSignal("WildlifeDiscoveries"):Connect(updateAtlas)
+    player:GetAttributeChangedSignal("ExpeditionReadyAt"):Connect(updateAtlas)
+    task.spawn(function()
+        while gui.Parent do
+            task.wait(0.5)
+            if overlay.Visible then updateAtlas() end
+        end
+    end)
     home.Activated:Connect(function() selectWorld("home") end)
     neighbor.Activated:Connect(function() selectWorld("next") end)
     language.Activated:Connect(function()
@@ -192,6 +274,9 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     remote.OnClientEvent:Connect(function(event: string, value: number)
         if event == "Harvested" then announce(string.format("+%d %s", value, strings[lang].matter)) end
         if event == "Evolved" then announce(strings[lang].evolved) end
+        if event == "Discovered" and Catalog[value] then
+            announce(atlasWords[lang].found .. Catalog[value][lang])
+        end
     end)
     setWorld(own)
     local function showOffline()
