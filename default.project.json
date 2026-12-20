@@ -28,6 +28,21 @@
         "EnvironmentDiffuseScale": 0.43,
         "EnvironmentSpecularScale": 0.28
       },
+      "CornerShiftAtmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.28,
+          "Offset": 0.2,
+          "Color": [0.78, 0.74, 0.7],
+          "Decay": [0.42, 0.36, 0.34],
+          "Glare": 0.15,
+          "Haze": 1.1
+        }
+      },
+      "CornerShiftBloom": {
+        "$className": "BloomEffect",
+        "$properties": { "Intensity": 0.3, "Size": 22, "Threshold": 1.05 }
+      },
       "CornerShiftDusk": {
         "$className": "ColorCorrectionEffect",
         "$properties": {

@@ -37,9 +37,10 @@ local doorway=V(-1.5,.36,-17)
 local inside=V(-1.5,.36,-13)
 local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
-type Piece={part: Part,offset: Vector3,swing: number?}
+type Piece={part: Part,offset: Vector3,swing: number?,rot: CFrame?}
+type Mood='neutral' | 'happy' | 'angry' | 'worried'
 type Customer={name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
-    leaving: boolean,impatient: boolean,reaction: TextLabel,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
+    leaving: boolean,impatient: boolean,reaction: TextLabel,moods: {[string]: {Part}},patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
 type Order={time: number,id: number,cold: boolean,vip: boolean,quantity: number}
 type Action=(number, Player) -> (string?, boolean)
 local s=Rules.new()
@@ -124,14 +125,14 @@ end
 local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
 local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
 local complexions={RGB(210,158,122),RGB(149,104,83),RGB(221,175,143),RGB(118,80,68)}
-local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},TextLabel)
+local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},TextLabel,{[string]: {Part}})
     local m=Instance.new('Model'); m.Name=name
     local function piece(label: string,z: Vector3,offset: Vector3,col: Color3,shape: Enum.PartType?): Piece
         local p=Instance.new('Part'); p.Name=label; p.Anchored=true; p.Size=z; p.CFrame=C(pos+offset)
         p.Color=col; p.Material=Enum.Material.SmoothPlastic; p.CanCollide=false; p.CanQuery=false; p.CanTouch=false; p.CastShadow=false
         p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth
         if shape then p.Shape=shape end
-        p.Parent=m; return {part=p,offset=offset,swing=nil}
+        p.Parent=m; return {part=p,offset=offset,swing=nil,rot=nil}
     end
     local skin=complexions[index%#complexions+1]; local coat=jackets[index%#jackets+1]
     local trousers={RGB(43,48,54),RGB(55,69,92),RGB(84,74,58)}
@@ -157,8 +158,47 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},T
         for _,y in {2.61,3.11} do add('Jacket seam',V(1.49,.027,.027),V(0,y,-.398),lining) end
     end
     local head=add('Head',V(.91,1.06,.89),V(0,4.35,0),skin,Enum.PartType.Ball)
-    add('Nose',V(.132,.166,.089),V(0,4.30,-.427),skin:Lerp(RGB(170,99,81),.16),Enum.PartType.Ball)
-    add('Mouth',V(.17,.039,.046),V(0,4.17,-.414),RGB(107,63,56),Enum.PartType.Ball)
+    local moods: {[string]: {Part}}={neutral={},happy={},angry={},worried={}}
+    local function expr(mood: Mood,label: string,size: Vector3,offset: Vector3,color: Color3,shape: Enum.PartType?,rot: CFrame?): Piece
+        local a=add(label,size,offset,color,shape)
+        a.rot=rot
+        if mood~='neutral' then a.part.Transparency=1 end
+        table.insert(moods[mood],a.part)
+        return a
+    end
+    local cheek=skin:Lerp(RGB(214,104,98),.34)
+    local lip=skin:Lerp(RGB(120,52,52),.62)
+    local ink=RGB(38,30,28)
+    add('Nose bridge',V(.12,.2,.1),V(0,4.38,-.43),skin:Lerp(RGB(170,99,81),.08),Enum.PartType.Ball)
+    add('Nose tip',V(.17,.15,.13),V(0,4.28,-.45),skin:Lerp(RGB(170,99,81),.2),Enum.PartType.Ball)
+    for _,d in {-1,1} do
+        add('Nostril',V(.04,.035,.03),V(d*.045,4.245,-.505),ink:Lerp(skin,.45),Enum.PartType.Ball)
+        add('Ear',V(.12,.25,.15),V(d*.46,4.33,.02),skin,Enum.PartType.Ball)
+        add('Cheek',V(.2,.12,.07),V(d*.25,4.21,-.38),cheek,Enum.PartType.Ball)
+        -- Eye: sclera, iris, pupil, a catch-light and a skin-toned upper lid.
+        add('Eye white',V(.17,.17,.11),V(d*.158,4.41,-.395),RGB(244,240,230),Enum.PartType.Ball)
+        add('Iris',V(.105,.115,.07),V(d*.158,4.41,-.443),complexions[(index*2)%#complexions+1]:Lerp(RGB(60,92,74),.6),Enum.PartType.Ball)
+        add('Pupil',V(.058,.066,.05),V(d*.158,4.41,-.468),ink,Enum.PartType.Ball)
+        add('Catch light',V(.026,.026,.02),V(d*.158+.026,4.44,-.489),RGB(255,255,255),Enum.PartType.Ball)
+        add('Upper lid',V(.185,.07,.12),V(d*.158,4.485,-.39),skin:Lerp(RGB(90,50,40),.12),Enum.PartType.Ball)
+        add('Lower lash line',V(.15,.016,.05),V(d*.158,4.335,-.43),skin:Lerp(RGB(90,50,40),.28),Enum.PartType.Ball)
+        expr('neutral','Eyebrow',V(.15,.034,.045),V(d*.158,4.545,-.395),hair,Enum.PartType.Ball)
+        expr('happy','Raised eyebrow',V(.15,.034,.045),V(d*.158,4.57,-.39),hair,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(-d*7)))
+        expr('angry','Angry eyebrow',V(.17,.045,.05),V(d*.15,4.53,-.4),hair,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(d*24)))
+        expr('worried','Worried eyebrow',V(.15,.036,.045),V(d*.158,4.56,-.392),hair,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(-d*18)))
+    end
+    expr('neutral','Mouth',V(.17,.034,.046),V(0,4.15,-.412),lip,Enum.PartType.Ball)
+    for i,x in {-.12,-.06,0,.06,.12} do
+        local y={4.205,4.165,4.145,4.165,4.205}
+        expr('happy','Smile',V(.062,.045,.05),V(x,y[i],-.404),lip,Enum.PartType.Ball)
+    end
+    expr('happy','Teeth',V(.15,.03,.04),V(0,4.17,-.412),RGB(246,242,232),Enum.PartType.Ball)
+    for i,x in {-.11,-.055,0,.055,.11} do
+        local y={4.11,4.14,4.155,4.14,4.11}
+        expr('angry','Frown',V(.06,.04,.05),V(x,y[i],-.405),lip,Enum.PartType.Ball)
+    end
+    expr('worried','Wobbly mouth',V(.12,.04,.046),V(0,4.14,-.412),lip,Enum.PartType.Ball,CFrame.Angles(0,0,math.rad(6)))
+    expr('worried','Worried mouth corner',V(.045,.04,.045),V(.075,4.165,-.405),lip,Enum.PartType.Ball)
     local hairStyle=(index-1)%4
     if hairStyle==1 then
         add('Canvas cap',V(1.02,.37,.95),V(0,4.74,.028),lining,Enum.PartType.Ball)
@@ -184,8 +224,6 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},T
         add('Basket grip',V(.65,.07,.09),V(1.06,2.12,-.17),RGB(161,170,154),nil,-1)
     end
     for _,d in {-1,1} do
-        add('Eye',V(.076,.087,.061),V(d*.158,4.40,-.423),RGB(52,43,39),Enum.PartType.Ball)
-        add('Eyebrow',V(.112,.029,.039),V(d*.158,4.49,-.406),hair,Enum.PartType.Ball)
         add('Sleeve',V(.34,1.20,.52),V(d*.94,2.96,0),coat,nil,-d)
         add('Hand',V(.278,.28,.29),V(d*.94,2.25,0),skin,Enum.PartType.Ball,-d)
         add('Trousers',V(.65,1.67,.71),V(d*.36,1.28,0),dark,nil,d)
@@ -205,7 +243,7 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},T
     reaction.Font=Enum.Font.GothamBold; reaction.TextSize=14; reaction.Parent=bubble
     local bubbleCorner=Instance.new('UICorner'); bubbleCorner.CornerRadius=UDim.new(0,7); bubbleCorner.Parent=reaction
     m.Parent=actors
-    return m,list,reaction
+    return m,list,reaction,moods
 end
 local function route(n: Customer,path: {Vector3})
     n.path=table.clone(path); n.ready=false
@@ -230,9 +268,9 @@ end
 local function admit(order: Order,now: number)
     local name=names[(order.id-1)%#names+1]
     local pos=gone+V((order.id%2)*1.5,0,0)
-    local model,parts,reaction=figure(order.id,pos,name)
+    local model,parts,reaction,moods=figure(order.id,pos,name)
     local n: Customer={name=name,cold=order.cold,vip=order.vip,quantity=order.quantity,pos=pos,approach=V(-1.5,.36,-25.6),
-        joined=false,ready=false,leaving=false,impatient=false,reaction=reaction,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
+        joined=false,ready=false,leaving=false,impatient=false,reaction=reaction,moods=moods,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
         phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
     table.insert(customers,n); table.insert(line,n); arrange()
 end
@@ -240,7 +278,7 @@ local function pose(n: Customer,moving: boolean)
     local frame=CFrame.lookAt(n.pos,n.pos+n.heading)
     for _,p in n.parts do
         local stride=if moving then math.sin(n.phase)*(p.swing or 0)*.22 else 0
-        p.part.CFrame=frame*C(p.offset+V(0,math.abs(stride)*.21,stride))
+        p.part.CFrame=frame*C(p.offset+V(0,math.abs(stride)*.21,stride))*(p.rot or CFrame.identity)
     end
 end
 local function stepActors(dt: number)
@@ -289,7 +327,13 @@ local function start()
     if s.owned.marketing then schedule(105,false); schedule(110,true) end
     news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
 end
-local function react(n: Customer,text: string,color: Color3)
+local function setMood(n: Customer,mood: Mood)
+    for name,list in n.moods do
+        for _,part in list do part.Transparency=if name==mood then 0 else 1 end
+    end
+end
+local function react(n: Customer,text: string,color: Color3,mood: Mood?)
+    if mood then setMood(n,mood) end
     n.reaction.Text=text; n.reaction.TextColor3=color; n.reaction.Visible=true
 end
 local function register(_now: number): (string, boolean)
@@ -299,7 +343,7 @@ local function register(_now: number): (string, boolean)
     if not n or not n.ready then return 'Nobody is at the register yet.',false end
     local sold,text,price=Rules.serve(s,n.cold,n.vip,n.quantity)
     if sold and price then
-        react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185))
+        react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185),'happy')
         removeLine(1)
     end
     return text,sold
@@ -476,9 +520,9 @@ RunService.Heartbeat:Connect(function(dt)
         for i=#line,1,-1 do
             local guest=line[i]
             if now>=guest.patience then
-                react(guest,'I’m out.',RGB(255,162,128)); Rules.walkout(s,1); removeLine(i)
+                react(guest,'I’m out.',RGB(255,162,128),'angry'); Rules.walkout(s,1); removeLine(i)
             elseif guest.joined and not guest.impatient and now>=guest.patience-7 then
-                guest.impatient=true; react(guest,'Any minute now?',RGB(255,213,140))
+                guest.impatient=true; react(guest,'Any minute now?',RGB(255,213,140),'worried')
             end
         end
         if now>=closeAt or (not wave[1] and #line==0 and callAt==0) then

@@ -1,5 +1,6 @@
 --!strict
 local Workspace=game:GetService('Workspace')
+local RunService=game:GetService('RunService')
 local World={}
 function World.build()
     local V, C, RGB = Vector3.new, CFrame.new, Color3.fromRGB
@@ -50,11 +51,11 @@ function World.build()
         prompt.ClickablePrompt=true; prompt.Parent=p; prompts[name]=prompt
     end
     -- Ground, pavement, and the step-free threshold. The doorway is genuinely open.
-    block(street,'Block ground',0,-.72,0,176,1.4,176,RGB(112,117,105),M.Concrete,true)
-    block(street,'Asphalt',0,.016,-38,170,.13,24,RGB(48,53,58),M.Asphalt,true)
-    block(street,'Sidewalk',0,.08,-22,143,.25,10,RGB(147,147,132),M.Concrete,true)
-    block(street,'Curb',0,.2,-26.75,143,.37,.35,trim,M.Concrete,false)
-    for i=-8,8 do block(street,'Lane paint',i*9,.09,-38,4,.019,.14,RGB(224,178,100),M.SmoothPlastic,false) end
+    block(street,'Block ground',0,-.72,-30,440,1.4,440,RGB(112,117,105),M.Concrete,true)
+    block(street,'Asphalt',0,.016,-38,440,.13,24,RGB(48,53,58),M.Asphalt,true)
+    block(street,'Sidewalk',0,.08,-22,440,.25,10,RGB(147,147,132),M.Concrete,true)
+    block(street,'Curb',0,.2,-26.75,440,.37,.35,trim,M.Concrete,false)
+    for i=-24,24 do block(street,'Lane paint',i*9,.09,-38,4,.019,.14,RGB(224,178,100),M.SmoothPlastic,false) end
     for i=-3,3 do block(street,'Crosswalk',31+i*.83,.098,-38,.46,.02,19,trim,M.SmoothPlastic,false) end
     block(shell,'Sealed terrazzo',0,.16,0,52,.38,36,RGB(186,178,152),M.Concrete,true)
     for x=-25,25,5 do block(shell,'Floor seam',x,.357,0,.028,.008,35.6,RGB(151,144,124),nil,false) end
@@ -243,18 +244,114 @@ function World.build()
     for _,y in {1.77,2.07} do
         block(stop,'Bench backrest slat',-23.1,y,-23.27,4.25,.24,.15,RGB(125,93,66),M.Wood,false)
     end
-    local car=model('Parked hatchback',street)
-    block(car,'Painted body',49,1.46,-49,10.1,1.72,4.36,RGB(96,120,112),M.Metal,true)
-    block(car,'Tinted cabin',48.55,2.69,-49,4.78,1.55,3.85,RGB(69,89,100),M.Glass,false)
-    block(car,'Roof',48.55,3.51,-49,4.75,.16,3.83,RGB(96,120,112),M.Metal,false)
-    for _,x in {45.8,52.1} do for _,z in {-51.12,-46.88} do
-        part(car,'Wheel',V(.43,1.46,1.46),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),ink,M.Rubber,false,Enum.PartType.Cylinder,nil)
-        part(car,'Steel hub',V(.5,.71,.71),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),steel,M.Metal,false,Enum.PartType.Cylinder,nil)
-    end end
-    for _,z in {-50.38,-47.62} do
-        block(car,'Headlamp lens',54.09,1.68,z,.08,.25,.72,ivory,M.Glass,false)
-        block(car,'Rear lamp lens',43.91,1.7,z,.08,.28,.64,red,M.Glass,false)
+    -- A wider city: a facing block, a longer high street, moving traffic and a skyline.
+    local function makeCar(name: string,parent: Instance,color: Color3,solid: boolean): Model
+        local car=model(name,parent)
+        local body=block(car,'Painted body',0,1.46,0,10.1,1.72,4.36,color,M.Metal,solid)
+        car.PrimaryPart=body
+        block(car,'Tinted cabin',-.45,2.69,0,4.78,1.55,3.85,RGB(69,89,100),M.Glass,false)
+        block(car,'Roof',-.45,3.51,0,4.75,.16,3.83,color,M.Metal,false)
+        for _,x in {-3.2,3.1} do for _,z in {-2.12,2.12} do
+            part(car,'Wheel',V(.43,1.46,1.46),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),ink,M.Rubber,false,Enum.PartType.Cylinder,nil)
+            part(car,'Steel hub',V(.5,.71,.71),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),steel,M.Metal,false,Enum.PartType.Cylinder,nil)
+        end end
+        for _,z in {-1.38,1.38} do
+            block(car,'Headlamp lens',5.09,1.68,z,.08,.25,.72,ivory,M.Neon,false)
+            block(car,'Rear lamp lens',-5.09,1.7,z,.08,.28,.64,red,M.Neon,false)
+        end
+        return car
     end
+    local carPaint={RGB(96,120,112),RGB(150,62,52),RGB(214,205,184),RGB(63,83,128),RGB(196,150,70),RGB(48,52,58),RGB(120,110,140)}
+    for i,spot in {{49,-49,0},{-71,-49,180},{-9,-49,0},{101,-49,180},{-118,-49,0}} do
+        local car=makeCar('Parked car',street,carPaint[i],true)
+        car:PivotTo(C(spot[1],1.46,spot[2])*CFrame.Angles(0,math.rad(spot[3]),0))
+    end
+    local traffic: {{model: Model,x: number,speed: number}}={}
+    for i=1,6 do
+        local car=makeCar('Passing car',street,carPaint[(i+2)%#carPaint+1],false)
+        local x=-190+i*62
+        car:PivotTo(C(x,1.46,-44))
+        table.insert(traffic,{model=car,x=x,speed=11+(i*5)%9})
+    end
+    local accumulated=0
+    RunService.Heartbeat:Connect(function(dt: number)
+        accumulated+=dt
+        if accumulated<1/30 then return end
+        local step=accumulated; accumulated=0
+        for _,t in traffic do
+            t.x+=t.speed*step
+            if t.x>200 then t.x=-200 end
+            t.model:PivotTo(C(t.x,1.46,-44))
+        end
+    end)
+    block(street,'Far sidewalk',0,.08,-55,440,.25,10,RGB(147,147,132),M.Concrete,true)
+    block(street,'Far curb',0,.2,-50.3,440,.37,.35,trim,M.Concrete,false)
+    for i=-24,24 do block(street,'Far edge paint',i*9,.09,-49.6,4,.019,.1,RGB(224,224,210),M.SmoothPlastic,false) end
+    -- Dusk buildings: a deterministic pattern of lit windows keeps every district different.
+    local function cityBlock(name: string,x: number,z: number,w: number,h: number,d: number,color: Color3,faceZ: number,rooftop: boolean)
+        local b=model(name,street)
+        block(b,'Facade',x,h/2,z,w,h,d,color,M.Brick,true)
+        block(b,'Cornice',x,h+.2,z+faceZ*.3,w+.5,.5,d+.8,trim,M.Concrete,false)
+        local fz=z+faceZ*(d/2+.07)
+        local cols=math.max(2,math.floor(w/4.4)); local rows=math.max(2,math.floor((h-3.2)/5))
+        for r=0,rows-1 do for c=0,cols-1 do
+            local wx=x+(c-(cols-1)/2)*(w/cols)
+            local wy=3.6+r*((h-6)/math.max(rows-1,1))
+            local lit=((c*7+r*13+math.floor(math.abs(x))*3)%5)<3
+            block(b,'Window',wx,wy,fz,2.5,3.2,.12,if lit then RGB(231,181,111) else RGB(41,56,68),if lit then M.Neon else M.Glass,false)
+            if h<30 then block(b,'Window frame',wx,wy-1.7,fz,2.9,.2,.2,trim,M.Concrete,false) end
+        end end
+        if rooftop then
+            block(b,'Rooftop unit',x+w*.2,h+1,z,3.2,1.6,3,steel,M.Metal,false)
+            block(b,'Water tank',x-w*.22,h+2.4,z,2.6,3.2,2.6,RGB(112,82,60),M.Wood,false)
+        end
+    end
+    local plaster={RGB(104,92,86),RGB(116,102,84),RGB(82,92,98),RGB(129,106,91),RGB(95,86,102)}
+    for i=0,8 do
+        local x=-128+i*32
+        cityBlock('Opposite shopfront '..i,x,-76,27,15+(i*7)%13,24,plaster[i%#plaster+1],1,i%2==0)
+    end
+    for i,x in {-73,-97,-121,65,89,113} do
+        cityBlock('High street building '..i,x,2,22,12+(i*5)%9,31,plaster[(i+1)%#plaster+1],-1,i%2==1)
+    end
+    for i=0,7 do
+        local x=-150+i*44
+        cityBlock('Skyline tower '..i,x,-132,24,46+(i*17)%52,22,RGB(62+(i*9)%20,72+(i*7)%18,84+(i*5)%14),1,false)
+    end
+    for i=0,4 do
+        cityBlock('Back tower '..i,-100+i*50,96,22,40+(i*23)%44,20,RGB(70,76,90),-1,false)
+    end
+    local function tree(x: number,z: number,scale: number)
+        local t=model('Street tree',street)
+        block(t,'Trunk',x,2.1*scale,z,.5*scale,4.2*scale,.5*scale,RGB(96,72,52),M.Wood,false)
+        for i=0,4 do
+            part(t,'Canopy',V(4.1*scale,3.6*scale,4.1*scale),V(x+math.cos(i*1.256)*1.2*scale,(5.4+(i%2)*.6)*scale,z+math.sin(i*1.256)*1.2*scale),RGB(58+i*7,98+i*5,62+i*3),M.Grass,false,Enum.PartType.Ball,nil)
+        end
+    end
+    for i=-9,9 do
+        if i%3~=0 then tree(i*19+7,-59,1+((i*3)%4)*.08) end
+    end
+    for i=-8,8 do
+        local x=i*22+4
+        block(street,'Far lamp post',x,4.9,-52.5,.28,9.8,.28,ink,M.Metal,false)
+        block(street,'Far lamp head',x,9.9,-51.6,.5,.34,1.9,lamp,M.Neon,false)
+        if i%2==0 then
+            local hydrant=model('Hydrant',street)
+            block(hydrant,'Body',x+6,.9,-24,.55,1.4,.55,red,M.Metal,false)
+            block(hydrant,'Cap',x+6,1.7,-24,.7,.22,.7,red,M.Metal,false)
+        end
+        if i%3==0 then
+            block(street,'Waste bin',x-5,1.0,-24,1.1,1.7,1.1,RGB(52,70,62),M.Metal,false)
+        end
+    end
+    -- Traffic light by the shop crossing.
+    block(street,'Signal pole',34.5,4.2,-26.3,.3,8.4,.3,ink,M.Metal,false)
+    block(street,'Signal head',34.5,8.2,-26.3,.9,2.4,.7,ink,M.Metal,false)
+    block(street,'Signal red',34.5,8.95,-26.62,.5,.5,.1,red,M.Neon,false)
+    block(street,'Signal green',34.5,7.4,-26.62,.5,.5,.1,RGB(110,214,150),M.Neon,false)
+    local billboardPost=model('Billboard',street)
+    block(billboardPost,'Post',-99,10,-60,.8,20,.8,steel,M.Metal,false)
+    sign(billboardPost,'Billboard face',-99,21,-60.5,16,6,'OPEN LATE','CORNER MARKET  /  FRESH & COLD',pine,ivory).Orientation=V(0,180,0)
     local spill=part(props,'Spill puddle',V(.047,2.4,3.5),C(5,.363,1)*CFrame.Angles(0,0,math.pi/2),RGB(139,177,175),M.Glass,false,Enum.PartType.Cylinder,1)
     local breaker=block(props,'Breaker cabinet',7,4.35,17.56,2.05,2.3,.58,grey,M.Metal,false)
     local breakerLamp=block(breaker,'Status lamp',7,4.75,17.23,.24,.22,.13,RGB(132,221,178),M.Neon,false)
