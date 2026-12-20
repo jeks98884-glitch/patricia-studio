@@ -21,7 +21,7 @@ local function join(player: Player)
         return
     end
     Economy.add(player, persistent, offline)
-    PlanetService.create(player, profile.seed, profile.stage, profile.discoveries)
+    PlanetService.create(player, profile.seed, profile.stage, profile.discoveries, profile.projects)
 end
 
 Players.PlayerAdded:Connect(join)

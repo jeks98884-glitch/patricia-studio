@@ -11,13 +11,18 @@ local UI = {}
 local dark, violet = Color3.fromRGB(9, 15, 37), Color3.fromRGB(34, 28, 64)
 local mint, white, muted, gold = Color3.fromRGB(112, 245, 210), Color3.fromRGB(243, 247, 255), Color3.fromRGB(178, 191, 223), Color3.fromRGB(255, 206, 114)
 local strings = {
-    en = {stages = {"COSMIC ROCK", "WORLD AWAKENING", "NATURE", "LIFE"}, matter = "MATTER", evolve = "Evolve", noSaves = "Studio session • saving unavailable", hint = "Drag to orbit  /  Scroll to zoom  /  Click crystals", touchHint = "Drag to orbit  /  Pinch to zoom  /  Tap crystals", home = "My planet", neighbor = "Next world", complete = "Explore your living world", visiting = "Viewing ", offline = " from offline production", evolved = "Planet evolved"},
-    ru = {stages = {"КОСМИЧЕСКИЙ КАМЕНЬ", "ЗАРОЖДЕНИЕ МИРА", "ПРИРОДА", "ЖИЗНЬ"}, matter = "МАТЕРИЯ", evolve = "Развить", noSaves = "Сессия Studio • сохранение недоступно", hint = "Тяни для вращения  /  Колесо для зума  /  Собирай кристаллы", touchHint = "Тяни для вращения  /  Своди пальцы для зума  /  Собирай кристаллы", home = "Моя планета", neighbor = "Следующий мир", complete = "Исследуй живую планету", visiting = "Планета игрока ", offline = " за время отсутствия", evolved = "Планета изменилась"},
+    en = {stages = {"COSMIC ROCK", "WORLD AWAKENING", "NATURE", "LIFE", "FIRST CIVILIZATION", "MEDIEVAL"}, matter = "MATTER", evolve = "Evolve", noSaves = "Studio session • saving unavailable", hint = "Drag to orbit  /  Scroll to zoom  /  Click crystals", touchHint = "Drag to orbit  /  Pinch to zoom  /  Tap crystals", home = "My planet", neighbor = "Next world", complete = "Explore your kingdom", visiting = "Viewing ", offline = " from offline production", evolved = "Planet evolved"},
+    ru = {stages = {"КОСМИЧЕСКИЙ КАМЕНЬ", "ЗАРОЖДЕНИЕ МИРА", "ПРИРОДА", "ЖИЗНЬ", "ПЕРВАЯ ЦИВИЛИЗАЦИЯ", "СРЕДНЕВЕКОВЬЕ"}, matter = "МАТЕРИЯ", evolve = "Развить", noSaves = "Сессия Studio • сохранение недоступно", hint = "Тяни для вращения  /  Колесо для зума  /  Собирай кристаллы", touchHint = "Тяни для вращения  /  Своди пальцы для зума  /  Собирай кристаллы", home = "Моя планета", neighbor = "Следующий мир", complete = "Исследуй своё королевство", visiting = "Планета игрока ", offline = " за время отсутствия", evolved = "Планета изменилась"},
 }
 
 local atlasWords = {
     en = {atlas = "Atlas", title = "WILDLIFE ATLAS", close = "Close", start = "Expedition", claim = "Claim discovery", locked = "Reach the Life stage to begin expeditions", complete = "Every species discovered", unknown = "Undiscovered", active = "Expedition: %ds", found = "Discovered: "},
     ru = {atlas = "Атлас", title = "АТЛАС ЖИВОТНЫХ", close = "Закрыть", start = "Экспедиция", claim = "Забрать открытие", locked = "Дойди до эпохи жизни, чтобы начать экспедиции", complete = "Все виды открыты", unknown = "Вид не открыт", active = "Экспедиция: %d с", found = "Открытие: "},
+}
+
+local settlementWords = {
+    en = {build = "Build", title = "SETTLEMENT PROJECTS", locked = "Unlock First Civilization to build", gate = "Build 2 settlement projects", built = "Built", passive = "+%d every 5s", home = "Home", next = "Next world"},
+    ru = {build = "Стройка", title = "ПРОЕКТЫ ПОСЕЛЕНИЯ", locked = "Открой первую цивилизацию", gate = "Построй 2 проекта поселения", built = "Готово", passive = "+%d каждые 5 с", home = "Домой", next = "Другой мир"},
 }
 
 local function style(object: GuiObject, radius: number, border: Color3, transparency: number)
@@ -102,9 +107,11 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     local hint = label(dock, "InputHint", Enum.Font.GothamMedium, 11, muted, UDim2.fromOffset(12, 2), UDim2.new(1, -24, 0, 18))
     hint.TextWrapped, hint.TextTruncate = true, Enum.TextTruncate.None
     local evolve = button(dock, "Evolve", UDim2.new(1, -20, 0, 44), UDim2.fromOffset(10, 20))
-    local home = button(dock, "Home", UDim2.new(0.334, -11, 0, 44), UDim2.fromOffset(10, 68))
-    local neighbor = button(dock, "Neighbor", UDim2.new(0.401, -8, 0, 44), UDim2.new(0.334, 4, 0, 68))
-    local atlasButton = button(dock, "Atlas", UDim2.new(0.265, -14, 0, 44), UDim2.new(0.735, 4, 0, 68))
+    local home = button(dock, "Home", UDim2.new(0.23, -10, 0, 44), UDim2.fromOffset(10, 68))
+    local neighbor = button(dock, "Neighbor", UDim2.new(0.27, -5, 0, 44), UDim2.new(0.23, 5, 0, 68))
+    local atlasButton = button(dock, "Atlas", UDim2.new(0.23, -6, 0, 44), UDim2.new(0.50, 5, 0, 68))
+    local buildButton = button(dock, "Build", UDim2.new(0.27, -15, 0, 44), UDim2.new(0.73, 5, 0, 68))
+    for _, tab in {home, neighbor, atlasButton, buildButton} do tab.TextSize = 12 end
     local overlay = Instance.new("Frame")
     overlay.Name, overlay.Size = "AtlasOverlay", UDim2.fromScale(1, 1)
     overlay.BackgroundColor3, overlay.BackgroundTransparency = dark, 0.20
@@ -138,6 +145,24 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     local progressCorner = Instance.new("UICorner")
     progressCorner.CornerRadius = UDim.new(1, 0)
     progressCorner.Parent = progress
+    local construction = panel(gui, "Settlement", UDim2.new(1, -22, 1, -14), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+    construction.Visible, construction.Active = false, true
+    construction.BackgroundTransparency, construction.ZIndex = 0, 4
+    local constructionSize = Instance.new("UISizeConstraint")
+    constructionSize.MaxSize, constructionSize.Parent = Vector2.new(465, 250), construction
+    local buildTitle = label(construction, "BuildTitle", Enum.Font.GothamBold, 15, white, UDim2.fromOffset(13, 7), UDim2.new(1, -100, 0, 29))
+    local buildSummary = label(construction, "BuildSummary", Enum.Font.GothamMedium, 12, mint, UDim2.fromOffset(13, 32), UDim2.new(1, -105, 0, 24))
+    local closeBuild = button(construction, "Close", UDim2.fromOffset(76, 44), UDim2.new(1, -86, 0, 10))
+    buildTitle.ZIndex, buildSummary.ZIndex, closeBuild.ZIndex = 5, 5, 5
+    local projectButtons: {TextButton} = {}
+    for i in Economy.Projects do
+        local item = button(construction, "Project" .. i, UDim2.new(1, -22, 0, 44), UDim2.fromOffset(11, 62 + (i - 1) * 51))
+        item.ZIndex = 5
+        projectButtons[i] = item
+        item.Activated:Connect(function()
+            if item.Active and current == own then remote:FireServer("BuildProject", i) end
+        end)
+    end
     local toast = label(gui, "Reward", Enum.Font.GothamBold, 17, mint, UDim2.new(0.5, 0, 0, 101), UDim2.new(1, -30, 0, 24))
     toast.ZIndex = 7
     toast.AnchorPoint = Vector2.new(0.5, 0)
@@ -193,23 +218,46 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
         expedition.TextColor3 = if expedition.Active then dark else white
     end
 
+    local function updateConstruction()
+        local words = settlementWords[lang]
+        buildButton.Text = words.build
+        if not construction.Visible then return end
+        local ownStage = (own:GetAttribute("Stage") :: number?) or 1
+        local mask = (player:GetAttribute("SettlementProjects") :: number?) or 0
+        buildTitle.Text, closeBuild.Text = words.title, atlasWords[lang].close
+        buildSummary.Text = if ownStage < Economy.SettlementStage then words.locked else string.format(words.passive, Economy.passive(ownStage, mask))
+        for i, entry in Economy.Projects do
+            local b = projectButtons[i]
+            local done = Economy.hasProject(mask, i)
+            local name = if lang == "en" then entry.en else entry.ru
+            b.Text = name .. (if done then "  /  " .. words.built else string.format("  /  %d %s", entry.cost, strings[lang].matter))
+            b.Active = current == own and ownStage >= Economy.SettlementStage and not done and shownMatter >= entry.cost
+            b.BackgroundColor3 = if b.Active then mint else Color3.fromRGB(31, 53, 73)
+            b.TextColor3 = if b.Active then dark else white
+        end
+    end
+
     local function update()
         local words = strings[lang]
         local currentStage = (current:GetAttribute("Stage") :: number?) or 1
         currency.Text = words.matter
         language.Text = if lang == "ru" then "EN" else "RU"
         stage.Text = words.stages[currentStage] or words.stages[1]
-        home.Text, neighbor.Text = words.home, words.neighbor
+        home.Text, neighbor.Text = settlementWords[lang].home, settlementWords[lang].next
         local cost = Economy.cost(currentStage)
         local saving = player:GetAttribute("PlanetSaves")
+        local mask = (player:GetAttribute("SettlementProjects") :: number?) or 0
+        local milestone = Economy.canEvolve(currentStage, mask)
         hint.Text = if saving == false then words.noSaves elseif Input.TouchEnabled and not Input.MouseEnabled then words.touchHint else words.hint
         hint.TextWrapped, hint.TextTruncate = false, Enum.TextTruncate.AtEnd
-        progress.Visible = current == own and cost ~= nil and not (shownMatter >= (cost or 0))
+        progress.Visible = current == own and milestone and cost ~= nil and not (shownMatter >= (cost or 0))
         local ratio = if cost then math.clamp(shownMatter / cost, 0, 1) else 0
         progress.Size = UDim2.new(ratio, -8 * ratio, 0, 2)
         if current ~= own then
             evolve.Text = words.visiting .. tostring(current:GetAttribute("OwnerName") or current.Name)
             evolve.Active = false
+        elseif not milestone then
+            evolve.Text, evolve.Active = settlementWords[lang].gate, false
         elseif not cost then
             evolve.Text, evolve.Active = words.complete, false
         else
@@ -219,6 +267,7 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
         evolve.BackgroundColor3 = if evolve.Active then mint else Color3.fromRGB(31, 53, 73)
         evolve.TextColor3 = if evolve.Active then dark else white
         updateAtlas()
+        updateConstruction()
     end
     local function announce(text: string)
         lastToast += 1
@@ -249,6 +298,12 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     evolve.Activated:Connect(function()
         if evolve.Active and current == own then remote:FireServer("Evolve") end
     end)
+    buildButton.Activated:Connect(function()
+        construction.Visible, dock.Visible = true, false
+        updateConstruction()
+    end)
+    closeBuild.Activated:Connect(function() construction.Visible, dock.Visible = false, true end)
+    player:GetAttributeChangedSignal("SettlementProjects"):Connect(update)
     atlasButton.Activated:Connect(function()
         overlay.Visible, dock.Visible = true, false
         updateAtlas()
@@ -274,6 +329,10 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     remote.OnClientEvent:Connect(function(event: string, value: number)
         if event == "Harvested" then announce(string.format("+%d %s", value, strings[lang].matter)) end
         if event == "Evolved" then announce(strings[lang].evolved) end
+        if event == "ProjectBuilt" and Economy.Projects[value] then
+            local project = Economy.Projects[value]
+            announce(if lang == "en" then project.en else project.ru)
+        end
         if event == "Discovered" and Catalog[value] then
             announce(atlasWords[lang].found .. Catalog[value][lang])
         end

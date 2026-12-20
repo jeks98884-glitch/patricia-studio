@@ -35,6 +35,7 @@ function Service.add(player: Player, persistent: boolean, offline: number)
     player:SetAttribute("Matter", profile.matter)
     player:SetAttribute("PlanetSaves", persistent)
     player:SetAttribute("OfflineMatter", offline)
+    player:SetAttribute("SettlementProjects", profile.projects)
     publishLife(player, Planets.anchor(player), profile.discoveries, profile.expeditionAt)
 end
 
@@ -69,7 +70,7 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, fragment: any
         remote:FireClient(player, "Harvested", value)
     elseif action == "Evolve" and fragment == nil then
         local cost = Economy.cost(profile.stage)
-        if not cost or profile.matter < cost then return end
+        if not cost or profile.matter < cost or not Economy.canEvolve(profile.stage, profile.projects) then return end
         profile.matter -= cost
         profile.stage += 1
         runtime.passiveAt = now + Economy.PassiveEvery
@@ -80,6 +81,17 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, fragment: any
         end
         anchor:SetAttribute("Stage", profile.stage)
         remote:FireClient(player, "Evolved", profile.stage)
+        runtime.saveAt = math.min(runtime.saveAt, now + 4)
+    elseif action == "BuildProject" then
+        if profile.stage < Economy.SettlementStage or typeof(fragment) ~= "number" or fragment ~= math.floor(fragment) or fragment < 1 or fragment > #Economy.Projects then return end
+        local project = Economy.Projects[fragment]
+        if Economy.hasProject(profile.projects, fragment) or profile.matter < project.cost then return end
+        profile.matter -= project.cost
+        profile.projects = bit32.bor(profile.projects, bit32.lshift(1, fragment - 1))
+        player:SetAttribute("Matter", profile.matter)
+        player:SetAttribute("SettlementProjects", profile.projects)
+        anchor:SetAttribute("SettlementProjects", profile.projects)
+        remote:FireClient(player, "ProjectBuilt", fragment)
         runtime.saveAt = math.min(runtime.saveAt, now + 4)
     elseif action == "Expedition" and fragment == nil then
         if profile.stage < Economy.LifeStage or profile.discoveries >= #Catalog then return end
@@ -113,7 +125,7 @@ task.spawn(function()
                 if now >= runtime.passiveAt then
                     local ticks = 1 + math.floor((now - runtime.passiveAt) / Economy.PassiveEvery)
                     runtime.passiveAt += ticks * Economy.PassiveEvery
-                    local income = Economy.passive(profile.stage) * ticks
+                    local income = Economy.passive(profile.stage, profile.projects) * ticks
                     if income > 0 then
                         profile.matter = Economy.credit(profile.matter, income)
                         player:SetAttribute("Matter", profile.matter)

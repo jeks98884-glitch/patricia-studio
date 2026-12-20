@@ -8,7 +8,7 @@ local Economy = require(Shared.EconomyConfig)
 local Geometry = require(Shared.PlanetGeometry)
 local Catalog = require(Shared.WildlifeCatalog)
 
-export type Profile = {seed: number, stage: number, matter: number, lastSeen: number, discoveries: number, expeditionAt: number}
+export type Profile = {seed: number, stage: number, matter: number, lastSeen: number, discoveries: number, expeditionAt: number, projects: number}
 type Session = {profile: Profile, transient: boolean, saving: boolean, releasing: boolean, lost: boolean}
 local Data = {}
 local sessions: {[Player]: Session} = {}
@@ -28,6 +28,7 @@ local function normalize(userId: number, raw: any): Profile
     local seed = Geometry.seedForUser(userId)
     local stage = int(value.stage, 1, 1, Economy.MaxStage)
     return {
+        projects = if stage < Economy.SettlementStage then 0 else int(value.projects, 0, 0, 2 ^ #Economy.Projects - 1),
         discoveries = if stage < Economy.LifeStage then 0 else int(value.discoveries, Economy.FirstDiscoveries, Economy.FirstDiscoveries, #Catalog),
         expeditionAt = if stage < Economy.LifeStage then 0 else int(value.expeditionAt, 0, 0, now + Economy.ExpeditionSeconds),
         seed = int(value.seed, seed, 1, 2147483646),
@@ -44,6 +45,7 @@ local function record(profile: Profile, release: boolean)
         seed = profile.seed,
         stage = profile.stage,
         matter = profile.matter,
+        projects = profile.projects,
         discoveries = profile.discoveries,
         expeditionAt = profile.expeditionAt,
         lastSeen = now,
@@ -72,7 +74,7 @@ function Data.load(player: Player): (Profile?, boolean, number)
                 end
                 reason = ""
                 local profile = normalize(player.UserId, raw)
-                offline = Economy.offline(profile.stage, now - profile.lastSeen)
+                offline = Economy.offline(profile.stage, now - profile.lastSeen, profile.projects)
                 profile.matter = Economy.credit(profile.matter, offline)
                 return record(profile, false)
             end)
