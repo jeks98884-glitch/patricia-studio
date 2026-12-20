@@ -2,6 +2,7 @@
 local Players=game:GetService('Players')
 local RunService=game:GetService('RunService')
 local Workspace=game:GetService('Workspace')
+local UserInputService=game:GetService('UserInputService')
 local UpgradePanel=require(script.Parent.UpgradePanel)
 local channel=game:GetService('ReplicatedStorage'):WaitForChild('CornerShift',20)
 if not channel then warn('Corner Shift server state did not appear. Check server Output.'); return end
@@ -29,7 +30,16 @@ local function label(name: string,order: number,size: number,height: number,col:
     t.TextWrapped=wrap==true; if wrap then t.AutomaticSize=Enum.AutomaticSize.Y end
     t.Text=''; t.Parent=card; return t
 end
+local header=Instance.new('Frame'); header.Name='Ticket header'; header.LayoutOrder=1
+header.Size=UDim2.new(1,0,0,22); header.BackgroundTransparency=1; header.Parent=card
 local title=label('Shift and time',1,17,22,paper,true,nil)
+title.Parent=header
+local compactButton=Instance.new('TextButton'); compactButton.Name='Toggle shift details'; compactButton.Visible=false
+compactButton.AnchorPoint=Vector2.new(1,0); compactButton.Position=UDim2.fromScale(1,0); compactButton.Size=UDim2.fromOffset(76,44)
+compactButton.Text='Minimize'; compactButton.Font=Enum.Font.GothamBold; compactButton.TextSize=12
+compactButton.TextColor3=paper; compactButton.BackgroundColor3=RGB(51,86,81); compactButton.Parent=header
+local compactCorner=Instance.new('UICorner'); compactCorner.CornerRadius=UDim.new(0,8); compactCorner.Parent=compactButton
+local compact=false
 local stock=label('Cash and stock',2,14,19,muted,false,true)
 local temp=label('Freezer and queue',3,14,19,mint,true,true)
 local order=label('Next order',4,14,18,paper,true,true)
@@ -53,8 +63,17 @@ local personalUntil = 0
 local personalSuccess = false
 local personalPhase: unknown = nil
 local personalDay: unknown = nil
+local dirty=true; local passed=.25
+compactButton.Activated:Connect(function() compact=not compact; dirty=true end)
 local function show()
     local phase=get('Phase') or 'prep'; local now=Workspace:GetServerTimeNow()
+    local camera=Workspace.CurrentCamera
+    local touchTicket=phase=='open' and UserInputService.TouchEnabled and camera~=nil and camera.ViewportSize.Y<=520
+    local minimize=touchTicket and compact
+    compactButton.Visible=touchTicket
+    compactButton.Text=if minimize then 'Details' else 'Minimize'
+    header.Size=UDim2.new(1,0,0,if touchTicket then 44 else 22)
+    title.Size=UDim2.new(1,if touchTicket then -82 else 0,1,0)
     local extra=if phase=='open' then stamp(n('CloseAt')-now)..' until close' elseif phase=='closed' then (if state:GetAttribute('HasReceipt')==true then 'receipt' else 'shop closed') else 'pre-opening'
     set(title,('SHIFT %d  /  %s'):format(math.max(1,n('Day')),extra))
     set(stock,('$%d cash  |  %d groceries  |  %d frozen'):format(n('Cash'),n('Stock'),n('Frozen')))
@@ -69,14 +88,14 @@ local function show()
     order.Visible=phase=='open' and item~=''; set(order,item)
     local showPersonal=now<personalUntil and personalPhase==phase and personalDay==n('Day')
     set(note,if showPersonal then personalText else get('Note') or 'Find the shift board to open the shop.')
+    note.Visible=not minimize or showPersonal or state:GetAttribute('NeedsAttention')==true
     note.TextColor3=if showPersonal then (if personalSuccess then mint else orange) else muted
     receipt.Visible=phase=='closed' and state:GetAttribute('HasReceipt')==true
     set(receipt,('%d/5 stars  |  %+d net cash\n%d served  |  %d left  |  %d packs lost\n%d substitutions  |  $%d tips  |  $%d goal bonus'):format(n('Stars'),n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions'),n('Tips'),n('GoalBonus')))
-    goal.Visible=phase=='open'
+    goal.Visible=phase=='open' and not minimize
     set(goal,('%s  |  Streak: %d\n$5 goal: %s'):format(get('Event') or 'Shift',n('Streak'),get('Goal') or ''))
     help.Visible=phase~='open'; set(help,if phase=='prep' then 'Walk to a station, then tap its prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
 end
-local dirty=true; local passed=.25
 state.AttributeChanged:Connect(function() dirty=true end)
 if feedback and feedback:IsA('RemoteEvent') then
     feedback.OnClientEvent:Connect(function(text: unknown,success: unknown,phase: unknown,day: unknown,isPurchase: unknown)

@@ -87,6 +87,9 @@ function World.build()
         block(shell,'Awning valance',x,8.72,-22.53,2.5,.65,.15,(i%3==2) and ivory or pine,M.Fabric,false)
     end
     sign(shell,'Market sign',0,11.1,-18.46,27,2.12,'CORNER MARKET','GROCERIES  /  COLD DRINKS',pine,ivory)
+    -- Emissive trim lends the sign depth without introducing another light source.
+    block(shell,'Lightbox top rail',0,12.17,-18.57,27.14,.055,.11,RGB(221,193,132),M.Neon,false)
+    block(shell,'Lightbox lower rail',0,10.03,-18.57,27.14,.055,.11,RGB(113,195,169),M.Neon,false)
     sign(shell,'Window poster',16,4.65,-18.29,4.1,1.35,'LATE SHIFT',nil,ink,ivory)
     sign(shell,'Open sign',-4.1,5.95,-18.43,2.05,.72,'OPEN',nil,ink,RGB(130,223,178))
     local function light(parent: Instance,name: string,x: number,y: number,z: number,w: number): (Part, PointLight)
@@ -113,6 +116,14 @@ function World.build()
     part(counter,'LCD glass',V(1.43,.84,.04),C(-16.6,4.23,-9.28)*CFrame.Angles(math.rad(-12),0,0),RGB(111,197,164),M.SmoothPlastic,false,nil,nil)
     block(counter,'Scanner',-13.5,3.62,-9.47,1.46,.06,.83,ink,M.Metal,false)
     block(counter,'Scan strip',-13.5,3.665,-9.48,1.24,.026,.055,red,M.Neon,false)
+    local receiptPrinter=model('Thermal printer and receipt tray',counter)
+    block(receiptPrinter,'Printer housing',-11.32,3.87,-9.68,1.18,.47,.79,ink,M.SmoothPlastic,false)
+    block(receiptPrinter,'Printer lid',-11.32,4.112,-9.68,1.16,.07,.74,steel,M.SmoothPlastic,false)
+    block(receiptPrinter,'Paper slot',-11.32,4.152,-9.83,.87,.017,.09,ink,nil,false)
+    part(receiptPrinter,'Receipt paper',V(.67,.025,.38),C(-11.32,4.21,-9.91)*CFrame.Angles(math.rad(-17),0,0),ivory,nil,false,nil,nil)
+    block(receiptPrinter,'Standby light',-10.95,4.15,-9.49,.11,.018,.075,RGB(127,215,159),M.Neon,false)
+    block(counter,'Bag rack',-10.37,3.63,-8.53,1.14,.12,1.27,ink,M.Metal,false)
+    block(counter,'Folded paper bags',-10.37,3.79,-8.53,.95,.22,1.04,RGB(177,139,91),nil,false)
     local mat=block(shell,'Ribbed entry mat',-1.5,.355,-15.7,6.3,.045,3.0,ink,M.Rubber,false)
     for j=-5,5 do block(mat,'Tread',-1.5,.382,-15.7+j*.24,5.9,.024,.035,grey,M.Rubber,false) end
     for _,x in {-16,0,16} do
@@ -218,6 +229,19 @@ function World.build()
         for i=0,4 do
             part(planter,'Canopy',V(3.65,3.85,3.75),V(x+2.1+math.cos(i*math.pi*.4)*1.05,5.25+(i%2)*.53,-23.1+math.sin(i*math.pi*.4)*1.04),RGB(61+i*6,94+i*4,66+i*4),M.Grass,false,Enum.PartType.Ball,nil)
         end
+    end
+    local stop=model('Bus stop | timetable and bench',street)
+    block(stop,'Timetable pole',-20,.205+3.15,-24.7,.16,6.3,.17,steel,M.Metal,false)
+    sign(stop,'Stop timetable',-20,5.45,-24.8,2.22,1.43,'BUS STOP','EVENING SERVICE',pine,ivory)
+    for _,x in {-24.55,-21.65} do
+        block(stop,'Bench leg',x,.69,-23.8,.17,1.03,.87,ink,M.Metal,false)
+        block(stop,'Backrest bracket',x,1.65,-23.29,.12,1.17,.13,ink,M.Metal,false)
+    end
+    for _,z in {-24.22,-23.88,-23.54} do
+        block(stop,'Bench seat slat',-23.1,1.25,z,4.25,.12,.27,RGB(125,93,66),M.Wood,false)
+    end
+    for _,y in {1.77,2.07} do
+        block(stop,'Bench backrest slat',-23.1,y,-23.27,4.25,.24,.15,RGB(125,93,66),M.Wood,false)
     end
     local car=model('Parked hatchback',street)
     block(car,'Painted body',49,1.46,-49,10.1,1.72,4.36,RGB(96,120,112),M.Metal,true)

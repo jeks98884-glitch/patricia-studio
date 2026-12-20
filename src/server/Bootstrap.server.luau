@@ -84,6 +84,7 @@ local function publish()
         stat('Goal',goal); stat('Streak',s.streak)
     end
     stat('Left',s.walked); stat('Lost',s.lost); stat('Substitutions',s.substitutions)
+    stat('NeedsAttention',status=='open' and (s.power~='cold' or spillActive or powerUntil>0))
     stat('Power',s.power); stat('CloseAt',closeAt); stat('HoldAt',s.holdAt or 0)
     stat('RepairAt',s.repairAt or 0); stat('Tote',s.tote); stat('ShopReady',status=='closed' and not loading)
     for _,entry in Catalog.ordered do
@@ -137,30 +138,59 @@ local function figure(index: number,pos: Vector3,name: string): (Model,{Piece},T
     local hairColors={RGB(55,40,31),RGB(130,84,55),RGB(32,29,27),RGB(168,124,71)}
     local dark=trousers[index%#trousers+1]; local hair=hairColors[(index-1)%#hairColors+1]
     local list: {Piece}={}
-    local function add(a: Piece): Piece table.insert(list,a); return a end
-    add(piece('Jacket',V(1.56,1.55,.78),V(0,2.9,0),coat,nil))
-    add(piece('Zip',V(.09,1.26,.055),V(0,2.95,-.411),RGB(197,180,143),nil))
-    add(piece('Collar',V(.7,.16,.57),V(0,3.72,-.035),dark,nil))
-    local head=add(piece('Head',V(.91,1.06,.89),V(0,4.35,0),skin,Enum.PartType.Ball))
-    add(piece('Hair',V(.92,.54,.87),V(0,4.66,.056),hair,Enum.PartType.Ball))
-    add(piece('Mouth',V(.17,.044,.054),V(0,4.15,-.413),RGB(111,64,56),Enum.PartType.Ball))
-    if index%4==0 then
-        add(piece('Cap crown',V(1.03,.32,.94),V(0,4.82,0),coat,Enum.PartType.Ball))
-        add(piece('Cap bill',V(.80,.083,.53),V(0,4.72,-.45),coat,Enum.PartType.Ball))
-    elseif index%4==2 then
-        add(piece('Hair bun',V(.46,.51,.45),V(0,4.65,.49),hair,Enum.PartType.Ball))
+    local style=(index-1)%5
+    local width=if style==0 then .93 elseif style==3 then 1.08 else 1
+    local height=if style==1 then .94 elseif style==4 then 1.03 else 1
+    local lining=coat:Lerp(RGB(36,44,52),.32)
+    local function add(label: string,size: Vector3,offset: Vector3,color: Color3,shape: Enum.PartType?,swing: number?): Piece
+        local a=piece(label,V(size.X*width,size.Y*height,size.Z),V(offset.X*width,offset.Y*height,offset.Z),color,shape)
+        a.swing=swing
+        table.insert(list,a)
+        return a
     end
-    if index%3==1 then
-        add(piece('Hand basket',V(.78,.56,.65),V(1.14,1.85,-.19),RGB(45,95,97),nil))
-        add(piece('Basket handle',V(.69,.075,.11),V(1.14,2.20,-.19),RGB(148,158,142),nil))
+    add(if style==0 then 'Canvas workwear' elseif style==3 then 'Padded jacket' else 'Zip jacket',V(1.56,1.55,.78),V(0,2.9,0),coat)
+    add('Zip',V(.067,1.16,.047),V(0,2.95,-.398),RGB(198,187,152))
+    add('Collar',V(.72,.23,.65),V(0,3.67,-.02),lining,Enum.PartType.Ball)
+    if style==0 or style==2 then
+        add('Chest pocket',V(.35,.29,.045),V(.43,3.14,-.397),lining)
+    elseif style==3 then
+        for _,y in {2.61,3.11} do add('Jacket seam',V(1.49,.027,.027),V(0,y,-.398),lining) end
+    end
+    local head=add('Head',V(.91,1.06,.89),V(0,4.35,0),skin,Enum.PartType.Ball)
+    add('Nose',V(.132,.166,.089),V(0,4.30,-.427),skin:Lerp(RGB(170,99,81),.16),Enum.PartType.Ball)
+    add('Mouth',V(.17,.039,.046),V(0,4.17,-.414),RGB(107,63,56),Enum.PartType.Ball)
+    local hairStyle=(index-1)%4
+    if hairStyle==1 then
+        add('Canvas cap',V(1.02,.37,.95),V(0,4.74,.028),lining,Enum.PartType.Ball)
+        add('Cap bill',V(.79,.088,.48),V(0,4.65,-.414),lining,Enum.PartType.Ball)
+    elseif hairStyle==3 then
+        add('Knit beanie',V(.96,.53,.93),V(0,4.72,.028),lining,Enum.PartType.Ball)
+        add('Knit band',V(.98,.105,.91),V(0,4.59,.04),coat,Enum.PartType.Ball)
+    else
+        add('Hair',V(.95,.55,.90),V(0,4.66,.059),hair,Enum.PartType.Ball)
+        if hairStyle==0 then
+            add('Side swept fringe',V(.52,.23,.30),V(-.14,4.64,-.31),hair,Enum.PartType.Ball)
+        else
+            add('Hair bun',V(.42,.48,.43),V(0,4.68,.485),hair,Enum.PartType.Ball)
+        end
+    end
+    local basket=index%3==1
+    if basket then
+        local bin=RGB(47,103,100)
+        add('Basket base',V(.72,.13,.61),V(1.06,1.73,-.17),bin,nil,-1)
+        for _,d in {-1,1} do
+            add('Basket rim',V(.76,.28,.075),V(1.06,1.91,-.17+d*.30),bin,nil,-1)
+        end
+        add('Basket grip',V(.65,.07,.09),V(1.06,2.12,-.17),RGB(161,170,154),nil,-1)
     end
     for _,d in {-1,1} do
-        local eye=V(d*.157,4.39,-.426)
-        add(piece('Eye',V(.067,.075,.06),eye,dark,Enum.PartType.Ball))
-        add(piece('Sleeve',V(.32,1.22,.55),V(d*.94,2.96,0),coat,nil)).swing=-d
-        add(piece('Hand',V(.278,.28,.29),V(d*.94,2.25,0),skin,Enum.PartType.Ball)).swing=-d
-        add(piece('Trousers',V(.65,1.54,.71),V(d*.36,1.36,0),dark,nil)).swing=d
-        add(piece('Shoe',V(.67,.35,.87),V(d*.36,.4,-.13),RGB(214,202,177),nil)).swing=d
+        add('Eye',V(.076,.087,.061),V(d*.158,4.40,-.423),RGB(52,43,39),Enum.PartType.Ball)
+        add('Eyebrow',V(.112,.029,.039),V(d*.158,4.49,-.406),hair,Enum.PartType.Ball)
+        add('Sleeve',V(.34,1.20,.52),V(d*.94,2.96,0),coat,nil,-d)
+        add('Hand',V(.278,.28,.29),V(d*.94,2.25,0),skin,Enum.PartType.Ball,-d)
+        add('Trousers',V(.65,1.67,.71),V(d*.36,1.28,0),dark,nil,d)
+        add('Shoe',V(.66,.397,.83),V(d*.36,.2475,-.13),lining,nil,d)
+        add('Sole',V(.66,.067,.86),V(d*.36,.034,-.13),RGB(198,185,157),nil,d)
     end
     local g=Instance.new('BillboardGui'); g.AlwaysOnTop=false; g.Size=UDim2.fromOffset(116,23)
     g.StudsOffset=V(0,.78,0); g.MaxDistance=22; g.Parent=head.part

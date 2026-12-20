@@ -14,5 +14,5 @@ A Roblox co-op shop game for one to four players. Open the market, manage a shar
 1. Sync the project and Play. Verify spawn, the shift board, the native prompt on desktop and touch, and a clean Output.
 2. Run a full shift. Serve a frozen order; during the breakdown, transfer stock, call service, and check the final receipt. Compare a run that lets stock spoil.
 3. Open the catalog from the receipt and from the service desk. Purchase one upgrade near the desk, then reopen, and check changes in customer volume and checkout timing. In a four-client Play session, verify the receipt and stock are shared, action feedback is private, and rapid simultaneous checkout cannot sell the same order twice.
-4. Check storefront and prompt readability on a desktop viewport and a phone emulation viewport. Test on a real phone before making performance claims.
+4. Check storefront, customer silhouettes, and native prompt readability on desktop and phone. In a short landscape touch viewport, minimize the shift ticket and check that the timer, stock, freezer status, and next order stay legible. Test on a real phone before making performance claims.
 5. Verify persistence separately in a test publish. Finish a shift, purchase an upgrade, then rejoin a fresh server with the same owner. Studio intentionally does not exercise live saves.
