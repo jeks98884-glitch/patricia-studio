@@ -22,7 +22,7 @@ local function primitive(parent: Instance, kind: string, size: Vector3, cf: CFra
         p = part
     end
     p.Anchored = true
-    p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+    p.CanCollide, p.CanTouch, p.CanQuery = false, false, kind == "wedge" or kind == "block"
     p.CastShadow = false
     p.Material = material or Enum.Material.SmoothPlastic
     p.Color, p.Size, p.CFrame = tint, size, cf
@@ -94,10 +94,12 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
     local coreRadius = if high then Config.Radius - 5.8 else Config.Radius
     local sphere = primitive(world, "ball", Vector3.one * coreRadius * 2, CFrame.new(center), if wet then rgb(32, 95, 147) else rgb(112, 84, 103))
     sphere.Name = "Core"
+    sphere.CanQuery = true
     if wet and high then
         local seaRadius = Config.Radius + Config.WaterHeight - 0.12
         local sea = primitive(world, "ball", Vector3.one * (seaRadius * 2), CFrame.new(center), rgb(22, 88, 145))
         sea.Name = "Ocean"
+        sea.CanQuery = true
         sea.Reflectance = 0.075
     end
     if not high then
@@ -161,9 +163,9 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
         local h = Geo.height(n, seed, craters)
         local cf = Geo.surfaceFrame(center + n * (Config.Radius + h - 0.75), n, i * 0.83)
         if h > 1.9 and h < 4.9 and i <= plants and n:Dot(treeNormal) < 0.98 then
-            tree(world, cf.Position, n, i, random:NextNumber(0.60, 1.08))
+            tree(world, cf.Position, n, i, Random.new(seed + i * 3299):NextNumber(0.60, 1.08))
         elseif i % 3 == 0 and (not wet or h > 0.75) then
-            local scale = random:NextNumber(0.57, 1.65)
+            local scale = Random.new(seed + i * 9931):NextNumber(0.57, 1.65)
             primitive(world, "wedge", Vector3.new(2.1, 1.5, 2.6) * scale, cf * CFrame.Angles(0, i * 0.09, 0.12), tint(h + 0.7, n, seed, wet))
             if i % 4 == 0 and not wet then
                 primitive(world, "block", Vector3.new(0.65, 1.6, 0.57) * scale, cf * CFrame.new(0.42, 0.88, -0.22) * CFrame.Angles(0.24, 0.5, 0.38), rgb(139, 231, 246), Enum.Material.Neon)
@@ -188,6 +190,7 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
             local n = Geo.direction(i, 15, phase)
             local p = primitive(clouds, "wedge", Vector3.new(1.1, 1.5, 2.0) * random:NextNumber(0.38, 1.43), Geo.surfaceFrame(center + n * (38 + i % 6), n, phase + i * 0.9), rgb(122, 99, 126))
             p.Name = "Asteroid"
+            p.CanQuery = false
         end
     end
     clouds.WorldPivot = CFrame.new(center)
