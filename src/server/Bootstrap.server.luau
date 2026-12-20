@@ -46,9 +46,9 @@ local inside=V(-1.5,.36,-13)
 local turn=V(-8,.36,-12.9)
 local first=V(-13.8,.36,-11.8)
 type Piece={part: Part,offset: Vector3,swing: number?}
-type Customer={name: string,cold: boolean,vip: boolean,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
+type Customer={name: string,cold: boolean,vip: boolean,quantity: number,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
     leaving: boolean,impatient: boolean,reaction: TextLabel,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
-type Order={time: number,id: number,cold: boolean,vip: boolean}
+type Order={time: number,id: number,cold: boolean,vip: boolean,quantity: number}
 type Action=(number, Player) -> (string?, boolean)
 local s=Rules.new()
 local status: 'prep' | 'open' | 'closed'='prep'
@@ -56,6 +56,9 @@ local closeAt,busAt,callAt=0,0,0
 local busStart: number?=nil
 local hasReceipt=false
 local eventName='Freezer failure'
+local extraAt,inspectionAt,powerUntil=0,0,0
+local spillActive=false
+local upcoming: 'spill' | 'inspection' | 'power' | 'bulk' | 'none'='none'
 local wave: {Order}={}; local line: {Customer}={}; local customers: {Customer}={}
 local admitted: {[Player]: boolean}={}; local lobbyCount=0
 local hostId: number?=nil
@@ -84,6 +87,10 @@ local function publish()
     end
     stat('Phase',status); stat('Event',eventName); stat('Crew',lobbyCount); stat('HasReceipt',hasReceipt); stat('Day',s.days); stat('Cash',s.cash); stat('Stock',s.groceries)
     stat('Frozen',s.frozen); stat('Held',s.held); stat('Line',waiting); stat('Served',s.sales)
+    if status=='open' then
+        local goal=Rules.goal(s.days)
+        stat('Goal',goal); stat('Streak',s.streak)
+    end
     stat('Left',s.walked); stat('Lost',s.lost); stat('Substitutions',s.substitutions)
     stat('Power',s.power); stat('CloseAt',closeAt); stat('HoldAt',s.holdAt or 0)
     stat('RepairAt',s.repairAt or 0); stat('Tote',s.tote); stat('ShopReady',status=='closed' and not loading)
@@ -94,7 +101,7 @@ local function publish()
         shopPrompts[entry.id].Enabled=status=='closed' and not loading and not owned
     end
     local head=line[1]
-    stat('Order',if not head then '' elseif head.ready then head.name..(if head.vip then ' (VIP) wants ' else ' wants ')..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
+    stat('Order',if not head then '' elseif head.ready then head.name..(if head.vip then ' (VIP) wants ' else ' wants ')..(if head.quantity>1 then tostring(head.quantity)..' packs of ' else '')..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
     local target=if head and head.ready then head.model else nil
     if nextGuest.Adornee~=target then nextGuest.Adornee=target; nextGuest.Enabled=target~=nil end
     local alert=status=='open' and s.power~='cold'
@@ -118,6 +125,9 @@ local function publish()
     phone.ActionText=if status=='closed' then 'Browse upgrades' else 'Call technician ($15)'
     stations.Freezer.ActionText=if s.power=='cold' then 'Inspect freezer' else 'Transfer frozen stock'
     stations.Register.HoldDuration=if s.owned.express then .2 else .38
+    stations.Register.ActionText=if powerUntil>0 then 'Register offline' elseif head and head.ready then 'Serve next customer' else 'Check register'
+    stations.Mop.Enabled=spillActive and status=='open'
+    stations.Breaker.Enabled=powerUntil>0 and status=='open'
 end
 local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
 local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
@@ -200,7 +210,7 @@ local function admit(order: Order,now: number)
     local name=names[(order.id-1)%#names+1]
     local pos=gone+V((order.id%2)*1.5,0,0)
     local model,parts,reaction=figure(order.id,pos,name)
-    local n: Customer={name=name,cold=order.cold,vip=order.vip,pos=pos,approach=V(-1.5,.36,-25.6),
+    local n: Customer={name=name,cold=order.cold,vip=order.vip,quantity=order.quantity,pos=pos,approach=V(-1.5,.36,-25.6),
         joined=false,ready=false,leaving=false,impatient=false,reaction=reaction,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.owned.express then 10 else 0),
         phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
     table.insert(customers,n); table.insert(line,n); arrange()
@@ -238,15 +248,23 @@ local function start()
     hasReceipt=false; status='open'; local now=clock(); closeAt=now+duration; busAt=now+33; callAt=busAt
     busStart=nil; bus:PivotTo(hiddenBus); table.clear(wave)
     eventName=if s.days%3==2 then 'Double bus rush' elseif s.days%3==0 then 'Cold order rush' else 'Freezer failure'
+    extraAt=0; inspectionAt=0; powerUntil=0; spillActive=false
+    map.spill.Transparency=1; map.breakerLamp.Color=RGB(132,221,178)
+    local rotation=(s.days-4)%4
+    upcoming=if s.days<4 then 'none' elseif rotation==0 then 'spill' elseif rotation==1 then 'inspection' elseif rotation==2 then 'power' else 'bulk'
+    if upcoming~='none' then
+        eventName=if upcoming=='spill' then 'Spill risk' elseif upcoming=='inspection' then 'Inspection day' elseif upcoming=='power' then 'Power cut' else 'Bulk order'
+        extraAt=now+71
+    end
     local id=0; local count=math.clamp(lobbyCount,1,4)
-    local function schedule(sec: number,cold: boolean,vip: boolean?)
-        id+=1; table.insert(wave,{time=now+sec,id=id,cold=cold,vip=vip==true})
+    local function schedule(sec: number,cold: boolean,vip: boolean?,quantity: number?)
+        id+=1; table.insert(wave,{time=now+sec,id=id,cold=cold,vip=vip==true,quantity=quantity or 1})
     end
     schedule(2,false,s.owned.vip); schedule(14,true); schedule(24,false)
     for i=1,count+2+(if s.days%3==2 then 3 else 0) do
         schedule(39+(i-1)*(if count==1 then 4.5 else 3),s.days%3==0 or i%3~=0)
     end
-    schedule(77,false); schedule(88,true); schedule(101,false)
+    schedule(77,false,nil,if upcoming=='bulk' then 3 else 1); schedule(88,true); schedule(101,false)
     if s.owned.marketing then schedule(105,false); schedule(110,true) end
     news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
 end
@@ -255,9 +273,10 @@ local function react(n: Customer,text: string,color: Color3)
 end
 local function register(_now: number): (string, boolean)
     if status~='open' then return 'The shop is closed.',false end
+    if powerUntil>0 then return 'Register has no power. Reset the breaker by deliveries.',false end
     local n=line[1]
     if not n or not n.ready then return 'Nobody is at the register yet.',false end
-    local sold,text,price=Rules.serve(s,n.cold,n.vip)
+    local sold,text,price=Rules.serve(s,n.cold,n.vip,n.quantity)
     if sold and price then
         react(n,('Thanks!  +$%d'):format(price),RGB(153,232,185))
         removeLine(1)
@@ -305,6 +324,30 @@ bind('Phone',function(now,p)
     return Rules.call(s,now)
 end)
 bind('Freezer',function(_now,_p) return Rules.transfer(s) end)
+local function clearSpill()
+    spillActive=false; map.spill.Transparency=1
+end
+local function circuitOn(on: boolean)
+    map.breakerLamp.Color=if on then RGB(132,221,178) else RGB(244,103,66)
+    for _,fixture in map.circuit do
+        fixture.light.Enabled=on
+        fixture.strip.Material=if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+    end
+end
+local function restorePower()
+    if powerUntil<=0 then return end
+    powerUntil=0; circuitOn(true)
+end
+bind('Mop',function(_now,_p)
+    if status~='open' or not spillActive then return 'The floor is clear.',false end
+    clearSpill(); news('Spill cleaned. The aisle is safe again.')
+    return 'Floor mopped.',true
+end)
+bind('Breaker',function(_now,_p)
+    if status~='open' or powerUntil<=0 then return 'Power is already on.',false end
+    restorePower(); news('Breaker reset. Checkout is back online.')
+    return 'Power restored.',true
+end)
 for _,entry in Catalog.ordered do
     local id=entry.id
     bindPrompt(shopPrompts[id],function(_now,_p)
@@ -368,6 +411,29 @@ RunService.Heartbeat:Connect(function(dt)
             news('Freezer failed as the bus pulled in. Transfer cold stock, call service, or stay on checkout.')
         end
         local event=Rules.tick(s,now); if event then news(event) end
+        if extraAt>0 and now>=extraAt then
+            extraAt=0
+            if upcoming=='spill' or upcoming=='inspection' then
+                spillActive=true; map.spill.Transparency=.41
+                if upcoming=='inspection' then inspectionAt=now+22 end
+                news(if upcoming=='inspection' then 'Inspector arriving in 22 seconds. Mop the spill near the entrance before they arrive.' else 'Spill by the entrance. Mop it before closing to avoid a $5 cleanup bill.')
+            elseif upcoming=='power' then
+                powerUntil=now+19; circuitOn(false)
+                for _,guest in line do guest.patience+=8 end
+                news('Power cut. Reset the breaker by deliveries to bring the register online early.')
+            elseif upcoming=='bulk' then
+                news('A bulk shopper is coming. Keep three grocery packs for one order.')
+            end
+        end
+        if inspectionAt>0 and now>=inspectionAt then
+            inspectionAt=0
+            if spillActive then
+                s.cash=math.max(0,s.cash-8); clearSpill(); news('Inspection failed. The shared shop paid up to $8 for cleanup.')
+            else
+                s.cash+=6; news('Inspection passed. The shop earned $6.')
+            end
+        end
+        if powerUntil>0 and now>=powerUntil then restorePower(); news('Power returned. Checkout is back online.') end
         while wave[1] and now>=wave[1].time do
             local order=table.remove(wave,1)
             if order then admit(order,now) end
@@ -375,15 +441,21 @@ RunService.Heartbeat:Connect(function(dt)
         for i=#line,1,-1 do
             local guest=line[i]
             if now>=guest.patience then
-                react(guest,'I’m out.',RGB(255,162,128)); s.walked+=1; removeLine(i)
+                react(guest,'I’m out.',RGB(255,162,128)); Rules.walkout(s,1); removeLine(i)
             elseif guest.joined and not guest.impatient and now>=guest.patience-7 then
                 guest.impatient=true; react(guest,'Any minute now?',RGB(255,213,140))
             end
         end
         if now>=closeAt or (not wave[1] and #line==0 and callAt==0) then
-            s.walked+=#line
+            Rules.walkout(s,#line)
             while #line>0 do removeLine(#line) end
-            state:SetAttribute('Margin',Rules.finish(s)); status='closed'; closeAt=0; hasReceipt=true
+            if spillActive then s.cash=math.max(0,s.cash-5); clearSpill() end
+            restorePower()
+            Rules.finish(s)
+            local bonus=if Rules.goalMet(s) then 5 else 0
+            s.cash+=bonus
+            state:SetAttribute('GoalBonus',bonus); state:SetAttribute('Stars',Rules.stars(s)); state:SetAttribute('Tips',s.tips)
+            state:SetAttribute('Margin',s.cash-s.startCash); status='closed'; closeAt=0; hasReceipt=true
             news('Shift closed. The receipt includes up to $10 overhead. Check the service desk for upgrades.')
             checkpoint()
         end

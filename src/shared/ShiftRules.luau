@@ -4,17 +4,18 @@ local Rules = {}
 local openingCash = 42
 export type Shift = {
     cash: number, startCash: number, groceries: number, frozen: number, held: number,
-    sales: number, walked: number, lost: number, substitutions: number,
+    sales: number, walked: number, lost: number, substitutions: number, streak: number, bestStreak: number, tips: number,
     tote: boolean, failed: boolean, emergency: boolean, repairAt: number?, holdAt: number?,
     power: string, inside: number, days: number, owned: {[string]: boolean},
 }
 function Rules.new(): Shift
     return {cash=openingCash,startCash=openingCash,groceries=8,frozen=6,held=0,
-        sales=0,walked=0,lost=0,substitutions=0,tote=false,failed=false,emergency=false,repairAt=nil,
+        sales=0,walked=0,lost=0,substitutions=0,streak=0,bestStreak=0,tips=0,tote=false,failed=false,emergency=false,repairAt=nil,
         holdAt=nil,power='cold',inside=0,days=1,owned={}}
 end
 function Rules.reopen(s: Shift)
     s.startCash=s.cash; s.sales=0; s.walked=0; s.lost=0; s.substitutions=0
+    s.streak=0; s.bestStreak=0; s.tips=0
     s.tote=false; s.failed=false; s.emergency=false; s.repairAt=nil; s.holdAt=nil; s.power='cold'; s.inside=0
 end
 function Rules.restock(s: Shift): (string, boolean)
@@ -69,24 +70,52 @@ function Rules.tick(s: Shift, now: number): string?
     end
     return nil
 end
-function Rules.serve(s: Shift, asksCold: boolean, vip: boolean?): (boolean, string, number?)
+local function exactSale(s: Shift): number
+    s.streak+=1; s.bestStreak=math.max(s.streak,s.bestStreak)
+    local tip=if s.streak%3==0 then 2 else 0
+    s.tips+=tip
+    return tip
+end
+function Rules.serve(s: Shift, asksCold: boolean, vip: boolean?, quantity: number?): (boolean, string, number?)
+    local units=quantity or 1
     local markup=if s.owned.marketing then 1 else 0
     local premium=if vip==true and s.owned.vip then 4 else 0
-    if asksCold and s.power=='cold' and s.frozen>0 then
-        local price=9+markup+premium
-        s.frozen-=1; s.cash+=price; s.sales+=1
-        return true,('Frozen order sold for $%d.'):format(price),price
+    local exact=not asksCold or (s.power=='cold' and s.frozen>=units)
+    if asksCold and exact then
+        s.frozen-=units
+    elseif s.groceries>=units then
+        s.groceries-=units
+    else
+        return false,if units==1 then 'No groceries in stock. Check the delivery counter.' else ('This order needs %d packs. Check stock.'):format(units),nil
     end
-    if s.groceries>0 then
-        local price=6+markup+(if asksCold then 0 else premium)
-        s.groceries-=1; s.cash+=price; s.sales+=1
-        if asksCold then
-            s.substitutions+=1
-            return true,('They accepted groceries instead. Sale: $%d.'):format(price),price
-        end
-        return true,('Grocery order sold for $%d.'):format(price),price
-    end
-    return false,'No groceries in stock. Check the delivery counter.',nil
+    s.sales+=1
+    local price=(if asksCold and exact then 9+markup else 6+markup)*units+(if exact then premium else 0)
+    local tip=0
+    if exact then tip=exactSale(s) else s.substitutions+=1; s.streak=0 end
+    s.cash+=price+tip
+    local what=if not exact then 'Substitution accepted' elseif units>1 then 'Bulk order filled' elseif asksCold then 'Frozen order sold' else 'Grocery order sold'
+    return true,('%s for $%d%s.'):format(what,price,if tip>0 then (' + $%d tip'):format(tip) else ''),price+tip
+end
+function Rules.walkout(s: Shift,count: number)
+    s.walked+=count
+    if count>0 then s.streak=0 end
+end
+function Rules.stars(s: Shift): number
+    local offered=s.sales+s.walked
+    if s.sales==0 or offered<=0 then return 1 end
+    local score=math.clamp((s.sales-.4*s.lost-.25*s.substitutions)/offered,0,1)
+    return if score>=.95 then 5 elseif score>=.8 then 4 elseif score>=.62 then 3 elseif score>=.4 then 2 else 1
+end
+function Rules.goal(day: number): (string, number)
+    if day%3==1 then return 'Fill three exact orders in a row',3 end
+    if day%3==2 then return 'Serve at least eight customers',8 end
+    return 'Serve six or more and lose zero frozen packs',6
+end
+function Rules.goalMet(s: Shift): boolean
+    local _,target=Rules.goal(s.days)
+    if s.days%3==1 then return s.bestStreak>=target end
+    if s.days%3==2 then return s.sales>=target end
+    return s.sales>=target and s.lost==0
 end
 function Rules.finish(s: Shift): number
     if s.power~='cold' then s.lost+=s.frozen; s.frozen=0 end

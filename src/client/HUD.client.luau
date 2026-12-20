@@ -36,6 +36,7 @@ local order=label('Next order',4,14,18,paper,true,true)
 local note=label('Shift note',5,14,18,muted,false,true)
 local receipt=label('Closing receipt',6,14,18,paper,true,true)
 local help=label('Controls',7,12,17,muted,false,true)
+local goal=label('Shift goal',9,13,17,muted,false,true)
 local function get(k: string): string?
     local value=state:GetAttribute(k)
     return if typeof(value)=='string' then value else nil
@@ -67,7 +68,9 @@ local function show()
     set(note,if now<personalUntil then personalText else get('Note') or 'Find the shift board to open the shop.')
     note.TextColor3=if now<personalUntil then (if personalSuccess then mint else orange) else muted
     receipt.Visible=phase=='closed' and state:GetAttribute('HasReceipt')==true
-    set(receipt,('%+d net cash  |  %d served  |  %d left\n%d packs lost  |  %d substitutions'):format(n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions')))
+    set(receipt,('%d/5 stars  |  %+d net cash\n%d served  |  %d left  |  %d packs lost\n%d substitutions  |  $%d tips  |  $%d goal bonus'):format(n('Stars'),n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions'),n('Tips'),n('GoalBonus')))
+    goal.Visible=phase=='open'
+    set(goal,('%s  |  Streak: %d\n$5 goal: %s'):format(get('Event') or 'Shift',n('Streak'),get('Goal') or ''))
     help.Visible=phase~='open'; set(help,if phase=='prep' then 'Walk to a station, then tap its prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
 end
 local dirty=true; local passed=.25

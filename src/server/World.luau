@@ -89,13 +89,17 @@ function World.build()
     sign(shell,'Market sign',0,11.1,-18.46,27,2.12,'CORNER MARKET','GROCERIES  /  COLD DRINKS',pine,ivory)
     sign(shell,'Window poster',16,4.65,-18.29,4.1,1.35,'LATE SHIFT',nil,ink,ivory)
     sign(shell,'Open sign',-4.1,5.95,-18.43,2.05,.72,'OPEN',nil,ink,RGB(130,223,178))
-    local function light(parent: Instance,name: string,x: number,y: number,z: number,w: number)
+    local function light(parent: Instance,name: string,x: number,y: number,z: number,w: number): (Part, PointLight)
         local p=block(parent,name,x,y,z,w,.14,.55,lamp,M.Neon,false)
         local l=Instance.new('PointLight'); l.Color=lamp; l.Brightness=1.45; l.Range=21; l.Shadows=false; l.Parent=p
+        return p,l
     end
+    local circuit: {{strip: Part, light: PointLight}}={}
     for _,x in {-16,0,16} do
-        light(shell,'Warm ceiling strip',x,11.85,-7,8)
-        light(shell,'Warm ceiling strip',x,11.85,9,8)
+        for _,z in {-7,9} do
+            local strip,source=light(shell,'Warm ceiling strip',x,11.85,z,8)
+            table.insert(circuit,{strip=strip,light=source})
+        end
     end
     light(shell,'Porch light',-1.5,8.75,-20,4)
     -- Bespoke modular props, all built in Roblox and editable. Collision is limited to the main shells.
@@ -227,6 +231,9 @@ function World.build()
         block(car,'Headlamp lens',54.09,1.68,z,.08,.25,.72,ivory,M.Glass,false)
         block(car,'Rear lamp lens',43.91,1.7,z,.08,.28,.64,red,M.Glass,false)
     end
+    local spill=part(props,'Spill puddle',V(.047,2.4,3.5),C(5,.363,1)*CFrame.Angles(0,0,math.pi/2),RGB(139,177,175),M.Glass,false,Enum.PartType.Cylinder,1)
+    local breaker=block(props,'Breaker cabinet',7,4.35,17.56,2.05,2.3,.58,grey,M.Metal,false)
+    local breakerLamp=block(breaker,'Status lamp',7,4.75,17.23,.24,.22,.13,RGB(132,221,178),M.Neon,false)
     local spawn=Instance.new('SpawnLocation'); spawn.Name='Staff entrance'; spawn.Size=V(5,.15,5)
     spawn.Position=V(4,.44,-11); spawn.Anchored=true; spawn.Transparency=1; spawn.Neutral=true
     spawn.Duration=0; spawn.CanCollide=false; spawn.CanTouch=false; spawn.Parent=world
@@ -235,12 +242,15 @@ function World.build()
     interact('Stock',13.8,3.7,11.65,'Delivery counter','Restock groceries',1.05)
     interact('Tote',14.1,2.65,-5.3,'Insulated tote','Stage cooler',.85)
     interact('Phone',20.6,3.6,9.88,'Service desk','Call technician',.74)
+    interact('Mop',5,2.65,1,'Spilled drink','Mop spill',1.1)
+    interact('Breaker',7,3.9,16.4,'Breaker panel','Restore power',1.1)
+    prompts.Mop.Enabled=false; prompts.Breaker.Enabled=false
     interact('Freezer',16.8,3.64,-1.65,'Freezer','Inspect',nil)
     sign(shell,'Shift board plaque',4.55,5.4,-17.46,4.2,1.58,'SHIFT BOARD','OPEN  /  CLOSE',ink,ivory).Orientation=V(0,180,0)
     sign(shell,'Stockroom plaque',13.7,6.1,17.58,8,1.46,'DELIVERIES','CHECK STOCK',ink,ivory)
     local template = Workspace:FindFirstChild('SpawnLocation')
     if template and template:IsA('SpawnLocation') then template.Enabled=false end
     world.Parent=Workspace
-    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, fog=fog, beacon=beacon, warningLight=warningLight, bus=bus, busStop=arrivePivot, spawn=spawn}
+    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, fog=fog, beacon=beacon, warningLight=warningLight, spill=spill, breakerLamp=breakerLamp, circuit=circuit, bus=bus, busStop=arrivePivot, spawn=spawn}
 end
 return World

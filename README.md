@@ -1,6 +1,6 @@
 # Corner Shift · We Bought the Worst Store
 
-A Roblox co-op shop game for one to four players. Open the market, manage a shared register and stockroom, and decide whether to save frozen stock or serve the rush. Closing unlocks store upgrades and the next shift, with different customer waves.
+A Roblox co-op shop game for one to four players. Open the market, manage a shared register and stockroom, and decide whether to save frozen stock or serve the rush. Closing unlocks store upgrades and the next shift, with different customer waves. Opening cash is the receipt baseline; tips, daily-goal rewards, and overhead are included. Later shifts rotate spill cleanup, inspection, breaker outage and bulk orders.
 
 ## Development
 
@@ -13,6 +13,6 @@ A Roblox co-op shop game for one to four players. Open the market, manage a shar
 
 1. Sync the project and Play. Verify spawn, the shift board, the native prompt on desktop and touch, and a clean Output.
 2. Run a full shift. Serve a frozen order; during the breakdown, transfer stock, call service, and check the final receipt. Compare a run that lets stock spoil.
-3. Buy upgrades between shifts, reopen, and check changes in customer volume and checkout timing. In a four-client Play session, verify the receipt and stock are shared, action feedback is private, and rapid simultaneous checkout cannot sell the same order twice.
+3. Open the catalog from the receipt and from the service desk. Purchase one upgrade near the desk, then reopen, and check changes in customer volume and checkout timing. In a four-client Play session, verify the receipt and stock are shared, action feedback is private, and rapid simultaneous checkout cannot sell the same order twice.
 4. Check storefront and prompt readability on a desktop viewport and a phone emulation viewport. Test on a real phone before making performance claims.
 5. Verify persistence separately in a test publish. Finish a shift, purchase an upgrade, then rejoin a fresh server with the same owner. Studio intentionally does not exercise live saves.
