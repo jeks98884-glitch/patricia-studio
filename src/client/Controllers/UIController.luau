@@ -1,5 +1,6 @@
 --!strict
 local Players = game:GetService("Players")
+local Input = game:GetService("UserInputService")
 local Tween = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Economy = require(Shared.EconomyConfig)
@@ -8,8 +9,8 @@ local UI = {}
 local dark, violet = Color3.fromRGB(9, 15, 37), Color3.fromRGB(34, 28, 64)
 local mint, white, muted, gold = Color3.fromRGB(112, 245, 210), Color3.fromRGB(243, 247, 255), Color3.fromRGB(178, 191, 223), Color3.fromRGB(255, 206, 114)
 local strings = {
-    en = {stages = {"COSMIC ROCK", "WORLD AWAKENING", "NATURE"}, matter = "MATTER", evolve = "Evolve", noSaves = "Studio session • saving unavailable", hint = "Drag to orbit • scroll or pinch to zoom • tap crystals", home = "My planet", neighbor = "Next world", complete = "This planet has reached the current final stage", visiting = "Viewing ", offline = " from offline production", evolved = "Planet evolved"},
-    ru = {stages = {"КОСМИЧЕСКИЙ КАМЕНЬ", "ЗАРОЖДЕНИЕ МИРА", "ПРИРОДА"}, matter = "МАТЕРИЯ", evolve = "Развить", noSaves = "Сессия Studio • сохранение недоступно", hint = "Вращай перетаскиванием • приближай колесом или жестом • собирай кристаллы", home = "Моя планета", neighbor = "Следующий мир", complete = "Доступные этапы пройдены", visiting = "Планета игрока ", offline = " за время отсутствия", evolved = "Планета изменилась"},
+    en = {stages = {"COSMIC ROCK", "WORLD AWAKENING", "NATURE"}, matter = "MATTER", evolve = "Evolve", noSaves = "Studio session • saving unavailable", hint = "Drag to orbit  /  Scroll to zoom  /  Click crystals", touchHint = "Drag to orbit  /  Pinch to zoom  /  Tap crystals", home = "My planet", neighbor = "Next world", complete = "This planet has reached the current final stage", visiting = "Viewing ", offline = " from offline production", evolved = "Planet evolved"},
+    ru = {stages = {"КОСМИЧЕСКИЙ КАМЕНЬ", "ЗАРОЖДЕНИЕ МИРА", "ПРИРОДА"}, matter = "МАТЕРИЯ", evolve = "Развить", noSaves = "Сессия Studio • сохранение недоступно", hint = "Тяни для вращения  /  Колесо для зума  /  Собирай кристаллы", touchHint = "Тяни для вращения  /  Своди пальцы для зума  /  Собирай кристаллы", home = "Моя планета", neighbor = "Следующий мир", complete = "Доступные этапы пройдены", visiting = "Планета игрока ", offline = " за время отсутствия", evolved = "Планета изменилась"},
 }
 
 local function style(object: GuiObject, radius: number, border: Color3, transparency: number)
@@ -51,6 +52,8 @@ local function button(parent: Instance, name: string, size: UDim2, position: UDi
     b.Name, b.Position, b.Size = name, position, size
     b.Font, b.TextSize, b.TextColor3 = Enum.Font.GothamBold, 14, white
     b.BackgroundColor3 = Color3.fromRGB(31, 53, 73)
+    b.BackgroundTransparency = 0.10
+    b.TextTruncate = Enum.TextTruncate.AtEnd
     b.AutoButtonColor = false
     style(b, 10, mint, 0.59)
     b.MouseEnter:Connect(function()
@@ -83,17 +86,25 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     bank.TextXAlignment = Enum.TextXAlignment.Right
     local currency = label(header, "Currency", Enum.Font.GothamMedium, 10, muted, UDim2.new(1, -154, 0, 37), UDim2.fromOffset(94, 16))
     currency.TextXAlignment = Enum.TextXAlignment.Right
-    local language = button(header, "Language", UDim2.fromOffset(41, 40), UDim2.new(1, -51, 0, 14))
+    local language = button(header, "Language", UDim2.fromOffset(44, 44), UDim2.new(1, -54, 0, 12))
 
-    local dock = panel(gui, "Controls", UDim2.new(1, -30, 0, 140), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1))
+    local dock = panel(gui, "Controls", UDim2.new(1, -22, 0, 118), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1))
     local dockWidth = Instance.new("UISizeConstraint")
-    dockWidth.MaxSize = Vector2.new(560, 140)
+    dockWidth.MaxSize = Vector2.new(560, 118)
     dockWidth.Parent = dock
-    local hint = label(dock, "InputHint", Enum.Font.GothamMedium, 11, muted, UDim2.fromOffset(14, 8), UDim2.new(1, -28, 0, 30))
+    local hint = label(dock, "InputHint", Enum.Font.GothamMedium, 11, muted, UDim2.fromOffset(12, 2), UDim2.new(1, -24, 0, 18))
     hint.TextWrapped, hint.TextTruncate = true, Enum.TextTruncate.None
-    local evolve = button(dock, "Evolve", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 40))
-    local home = button(dock, "Home", UDim2.new(0.5, -18, 0, 38), UDim2.fromOffset(14, 92))
-    local neighbor = button(dock, "Neighbor", UDim2.new(0.5, -18, 0, 38), UDim2.new(0.5, 4, 0, 92))
+    local evolve = button(dock, "Evolve", UDim2.new(1, -20, 0, 44), UDim2.fromOffset(10, 20))
+    local home = button(dock, "Home", UDim2.new(0.5, -13, 0, 44), UDim2.fromOffset(10, 68))
+    local neighbor = button(dock, "Neighbor", UDim2.new(0.5, -13, 0, 44), UDim2.new(0.5, 3, 0, 68))
+    local progress = Instance.new("Frame")
+    progress.Name, progress.BorderSizePixel = "EvolutionProgress", 0
+    progress.BackgroundColor3 = mint
+    progress.Position = UDim2.new(0, 4, 1, -5)
+    progress.Parent = evolve
+    local progressCorner = Instance.new("UICorner")
+    progressCorner.CornerRadius = UDim.new(1, 0)
+    progressCorner.Parent = progress
     local toast = label(gui, "Reward", Enum.Font.GothamBold, 17, mint, UDim2.new(0.5, 0, 0, 101), UDim2.new(1, -30, 0, 24))
     toast.AnchorPoint = Vector2.new(0.5, 0)
     toast.TextTransparency, toast.TextXAlignment = 1, Enum.TextXAlignment.Center
@@ -105,6 +116,18 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
     bank.Text = tostring(shownMatter)
     counter.Changed:Connect(function(value) bank.Text = tostring(math.floor(value + 0.5)) end)
 
+    local function resize()
+        local wide = gui.AbsoluteSize.X >= 570
+        local short = gui.AbsoluteSize.Y < 460
+        title.TextSize = if gui.AbsoluteSize.X < 350 then 14 else 18
+        bank.TextSize = if gui.AbsoluteSize.X < 350 then 17 else 20
+        dock.AnchorPoint = if short and wide then Vector2.new(1, 1) else Vector2.new(0.5, 1)
+        dock.Position = if short and wide then UDim2.new(1, -10, 1, -7) else UDim2.new(0.5, 0, 1, -7)
+        dock.Size = if short and wide then UDim2.fromOffset(315, 118) else UDim2.new(1, -22, 0, 118)
+    end
+    gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+    resize()
+
     local function update()
         local words = strings[lang]
         local currentStage = (current:GetAttribute("Stage") :: number?) or 1
@@ -114,14 +137,18 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
         home.Text, neighbor.Text = words.home, words.neighbor
         local cost = Economy.cost(currentStage)
         local saving = player:GetAttribute("PlanetSaves")
-        hint.Text = if saving == false then words.noSaves .. "\n" .. words.hint else words.hint
+        hint.Text = if saving == false then words.noSaves elseif Input.TouchEnabled and not Input.MouseEnabled then words.touchHint else words.hint
+        hint.TextWrapped, hint.TextTruncate = false, Enum.TextTruncate.AtEnd
+        progress.Visible = current == own and cost ~= nil and not (shownMatter >= (cost or 0))
+        local ratio = if cost then math.clamp(shownMatter / cost, 0, 1) else 0
+        progress.Size = UDim2.new(ratio, -8 * ratio, 0, 2)
         if current ~= own then
             evolve.Text = words.visiting .. tostring(current:GetAttribute("OwnerName") or current.Name)
             evolve.Active = false
         elseif not cost then
             evolve.Text, evolve.Active = words.complete, false
         else
-            evolve.Text = string.format("%s    %d / %d  ◇", words.evolve, shownMatter, cost)
+            evolve.Text = string.format("%s    %d / %d", words.evolve, shownMatter, cost)
             evolve.Active = shownMatter >= cost
         end
         evolve.BackgroundColor3 = if evolve.Active then mint else Color3.fromRGB(31, 53, 73)
@@ -163,13 +190,13 @@ function UI.start(own: BasePart, remote: RemoteEvent, selectWorld: (string) -> (
         update()
     end)
     remote.OnClientEvent:Connect(function(event: string, value: number)
-        if event == "Harvested" then announce(string.format("+%d ◇", value)) end
+        if event == "Harvested" then announce(string.format("+%d %s", value, strings[lang].matter)) end
         if event == "Evolved" then announce(strings[lang].evolved) end
     end)
     setWorld(own)
     local function showOffline()
         local offline = player:GetAttribute("OfflineMatter")
-        if typeof(offline) == "number" and offline > 0 then announce(string.format("+%d ◇%s", offline, strings[lang].offline)) end
+        if typeof(offline) == "number" and offline > 0 then announce(string.format("+%d %s%s", offline, strings[lang].matter, strings[lang].offline)) end
     end
     if player:GetAttribute("OfflineMatter") == nil then
         player:GetAttributeChangedSignal("OfflineMatter"):Once(showOffline)

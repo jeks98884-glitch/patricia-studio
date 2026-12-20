@@ -25,6 +25,7 @@ function InputController.start(rotate: (Vector2) -> (), zoom: (number) -> (), ta
             mouseMoved = 0
         elseif kind == Enum.UserInputType.Touch then
             local other = secondTouch(event)
+            if other and secondTouch(other) then return end
             touches[event] = {start = point(event), last = point(event), dragged = other ~= nil}
             for contact, entry in touches do
                 if contact ~= event then entry.dragged = true end
@@ -56,14 +57,14 @@ function InputController.start(rotate: (Vector2) -> (), zoom: (number) -> (), ta
         end
     end)
     Input.InputEnded:Connect(function(event, consumed)
-        if event.UserInputType == mouseButton then
+        if mouseButton and event.UserInputType == mouseButton then
             local collect = mouseButton == Enum.UserInputType.MouseButton1 and mouseMoved <= 5
             mouseButton, mouseStart = nil, nil
-            if collect and not consumed then tap(point(event)) end
+            if collect and not consumed and event.UserInputState ~= Enum.UserInputState.Cancel then tap(point(event)) end
         elseif event.UserInputType == Enum.UserInputType.Touch then
             local entry = touches[event]
             touches[event] = nil
-            if entry and not entry.dragged and (point(event) - entry.start).Magnitude <= 8 and not consumed then
+            if entry and not entry.dragged and (point(event) - entry.start).Magnitude <= 8 and not consumed and event.UserInputState ~= Enum.UserInputState.Cancel then
                 tap(point(event))
             end
         end

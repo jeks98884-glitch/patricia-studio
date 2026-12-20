@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Input = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Economy = require(Shared.EconomyConfig)
@@ -64,11 +65,27 @@ function Fragments.start(parent: Instance, anchor: BasePart, remote: RemoteEvent
         if not camera or not visible then return end
         local ray = camera:ViewportPointToRay(point.X, point.Y)
         local result = Workspace:Raycast(ray.Origin, ray.Direction * 420, params)
-        if not result or result.Instance.Parent ~= folder then return end
-        local id = result.Instance:GetAttribute("FragmentId")
-        if typeof(id) ~= "number" then return end
         local now = Workspace:GetServerTimeNow()
-        if now < cooling[id] or now < requested[id] then return end
+        local id: number? = nil
+        if result and result.Instance.Parent == folder then
+            local value = result.Instance:GetAttribute("FragmentId")
+            if typeof(value) == "number" then id = value end
+        elseif Input.TouchEnabled then
+            -- A phone tap near a small crystal can still pick it, provided it
+            -- is visible and is not behind a globe or another opaque surface.
+            local best = 25
+            for index, marker in markers do
+                if not marker.CanQuery or now < cooling[index] or now < requested[index] then continue end
+                local projected, onScreen = camera:WorldToViewportPoint(marker.Position)
+                local distance = (Vector2.new(projected.X, projected.Y) - point).Magnitude
+                if onScreen and distance < best then
+                    local pick = camera:ViewportPointToRay(projected.X, projected.Y)
+                    local visibleHit = Workspace:Raycast(pick.Origin, (marker.Position - pick.Origin) * 1.01, params)
+                    if visibleHit and visibleHit.Instance == marker then best, id = distance, index end
+                end
+            end
+        end
+        if not id or now < cooling[id] or now < requested[id] then return end
         requested[id] = now + 0.5
         remote:FireServer("Harvest", id)
     end

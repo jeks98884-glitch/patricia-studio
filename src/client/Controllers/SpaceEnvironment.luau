@@ -18,10 +18,10 @@ local function dot(parent: Instance, position: Vector3, size: number, tint: Colo
 end
 
 function Space.start(parent: Instance)
-    Lighting.ClockTime = 13.7
-    Lighting.Brightness = 2.1
-    Lighting.Ambient = Color3.fromRGB(87, 89, 121)
-    Lighting.OutdoorAmbient = Color3.fromRGB(97, 104, 139)
+    Lighting.ClockTime = 14.4
+    Lighting.Brightness = 2.2
+    Lighting.Ambient = Color3.fromRGB(73, 70, 105)
+    Lighting.OutdoorAmbient = Color3.fromRGB(94, 100, 137)
     Lighting.FogColor = Color3.fromRGB(6, 8, 21)
     Lighting.FogStart, Lighting.FogEnd = 4400, 13000
     local sky = Instance.new("Sky")
@@ -35,19 +35,24 @@ function Space.start(parent: Instance)
     bloom.Name = "OrbitalBloom"
     bloom.Intensity, bloom.Size, bloom.Threshold = 0.34, 26, 1.18
     bloom.Parent = Lighting
+    local grade = Instance.new("ColorCorrectionEffect")
+    grade.Name = "OrbitalGrade"
+    grade.Contrast, grade.Saturation = 0.045, 0.085
+    grade.TintColor = Color3.fromRGB(249, 248, 255)
+    grade.Parent = Lighting
     local model = Instance.new("Model")
     model.Name = "LocalStarfield"
     local random = Random.new(71403)
     local colors = {Color3.fromRGB(197, 219, 255), Color3.fromRGB(119, 154, 240), Color3.fromRGB(246, 209, 186), Color3.fromRGB(153, 121, 222)}
-    local n = if game:GetService("UserInputService").TouchEnabled then 440 else 760
+    local n = if game:GetService("UserInputService").TouchEnabled then 285 else 670
     for i = 1, n do
         local direction = random:NextUnitVector()
         local cluster = i % 3 == 0
         if cluster then
-            direction = Vector3.new(direction.X, direction.Y * 0.20 + direction.X * 0.22, direction.Z).Unit
+            direction = Vector3.new(direction.X, direction.Y * 0.16 + direction.X * 0.31, direction.Z).Unit
         end
         local far = random:NextNumber(1400, 2600)
-        local size = random:NextNumber(1.2, 3.5) * (far / 2000) * (if i % 23 == 0 then 1.9 else 1)
+        local size = random:NextNumber(1.25, 4.5) * (far / 2000) * (if i % 23 == 0 then 1.95 else 1)
         dot(model, direction * far, size, colors[random:NextInteger(1, #colors)])
     end
     local trail = dot(model, Vector3.zero, 3.2, Color3.fromRGB(163, 212, 255))

@@ -45,6 +45,18 @@ function Geometry.height(n: Vector3, seed: number, craters: {{normal: Vector3, w
     return math.max(-5, height)
 end
 
+-- Shared by the scene and the initial camera so the signature tree is visible at spawn.
+function Geometry.starterTree(seed: number, craters: {{normal: Vector3, width: number, depth: number}}): (Vector3, number)
+    local phase = Random.new(seed):NextNumber(0, 6.28)
+    local normal, height = Vector3.yAxis, -math.huge
+    for i = 1, 34 do
+        local candidate = Geometry.direction(i, 85, phase)
+        local elevation = Geometry.height(candidate, seed, craters)
+        if elevation > height then normal, height = candidate, elevation end
+    end
+    return normal, height
+end
+
 function Geometry.surfaceFrame(position: Vector3, normal: Vector3, yaw: number): CFrame
     local axis = if math.abs(normal.Y) > 0.96 then Vector3.xAxis else Vector3.yAxis
     local right = axis:Cross(normal).Unit

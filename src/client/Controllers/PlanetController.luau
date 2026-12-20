@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInput = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.GameConfig)
@@ -8,9 +9,11 @@ local Geo = require(Shared.PlanetGeometry)
 local Planet = {}
 
 local function rgb(r: number, g: number, b: number): Color3 return Color3.fromRGB(r, g, b) end
-local slate, stone, peak = rgb(80, 65, 85), rgb(157, 119, 110), rgb(202, 161, 146)
+local slate, stone, peak = rgb(72, 54, 90), rgb(164, 107, 120), rgb(231, 181, 145)
 local sand, meadow, ridge = rgb(214, 174, 112), rgb(76, 128, 101), rgb(113, 115, 132)
-local oceanDeep, oceanLight = rgb(21, 74, 139), rgb(32, 139, 165)
+local oceanDeep, oceanLight = rgb(22, 63, 133), rgb(51, 183, 184)
+local sunlight = Vector3.new(0.37, 0.77, 0.52).Unit
+local compact = UserInput.TouchEnabled and not UserInput.MouseEnabled
 
 local function primitive(parent: Instance, kind: string, size: Vector3, cf: CFrame, tint: Color3, material: Enum.Material?): BasePart
     local p: BasePart
@@ -37,7 +40,7 @@ local function tint(height: number, n: Vector3, seed: number, wet: boolean): Col
     if not wet then return slate:Lerp(stone:Lerp(peak, variation), light) end
     if height < Config.WaterHeight - 0.24 then
         return oceanDeep:Lerp(oceanLight, math.clamp((height + 5) / 5.15, 0, 1) * 0.85)
-    elseif height < 1.05 then return sand:Lerp(meadow, math.clamp((height - 0.20) / 1.4, 0, 0.70))
+    elseif height < 1.05 then return sand:Lerp(meadow, math.clamp((height - 0.43) / 0.85, 0, 0.70))
     elseif height > 4.8 then return ridge:Lerp(rgb(213, 217, 231), math.clamp((height - 4.8) / 3.8, 0, 1)) end
     return rgb(38, 91, 77):Lerp(meadow, variation + 0.1):Lerp(ridge, math.clamp((height - 2.5) / 4, 0, 0.6))
 end
@@ -90,17 +93,17 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
     local wet = stage >= Config.Stages.Hydrated
     local center = anchor.Position
     local craters = Geo.craters(seed)
-    local subdivisions = if high then 9 else 0
+    local subdivisions = if not high then 0 elseif compact then 7 else 10
     local coreRadius = if high then Config.Radius - 5.8 else Config.Radius
     local sphere = primitive(world, "ball", Vector3.one * coreRadius * 2, CFrame.new(center), if wet then rgb(32, 95, 147) else rgb(112, 84, 103))
     sphere.Name = "Core"
     sphere.CanQuery = true
     if wet and high then
         local seaRadius = Config.Radius + Config.WaterHeight - 0.12
-        local sea = primitive(world, "ball", Vector3.one * (seaRadius * 2), CFrame.new(center), rgb(22, 88, 145))
+        local sea = primitive(world, "ball", Vector3.one * (seaRadius * 2), CFrame.new(center), oceanDeep:Lerp(oceanLight, 0.18))
         sea.Name = "Ocean"
         sea.CanQuery = true
-        sea.Reflectance = 0.075
+        sea.Reflectance = 0.055
     end
     if not high then
         local far = Random.new(seed)
@@ -127,7 +130,12 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
         local n = (a + b + c).Unit
         local h = (a.Magnitude + b.Magnitude + c.Magnitude) / 3 - Config.Radius
         if not wet or math.max(a.Magnitude, b.Magnitude, c.Magnitude) > Config.Radius + Config.WaterHeight - 0.65 then
-            triangle(world, center + a, center + b, center + c, tint(h, n, seed, wet))
+            local slope = (b - a):Cross(c - a).Unit
+            if slope:Dot(n) < 0 then slope = -slope end
+            local key = math.clamp(slope:Dot(sunlight) * 0.5 + 0.5, 0, 1)
+            local color = tint(h, n, seed, wet)
+            color = color:Lerp(rgb(34, 31, 67), (1 - key) * 0.34):Lerp(rgb(255, 223, 196), key * 0.14)
+            triangle(world, center + a, center + b, center + c, color)
         end
     end
     for _, axes in faces do
@@ -149,13 +157,7 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
 
     local random = Random.new(seed)
     local phase = random:NextNumber(0, 6.28)
-    -- Locate the iconic starter tree on permanently dry land for every seed.
-    local treeNormal, treeHeight = Vector3.yAxis, -math.huge
-    for i = 1, 34 do
-        local n = Geo.direction(i, 85, phase)
-        local h = Geo.height(n, seed, craters)
-        if h > treeHeight then treeNormal, treeHeight = n, h end
-    end
+    local treeNormal, treeHeight = Geo.starterTree(seed, craters)
     tree(world, center + treeNormal * (Config.Radius + treeHeight - 0.8), treeNormal, 7, 1.25)
     local plants = if stage >= Config.Stages.Verdant then 47 elseif wet then 13 else 0
     for i = 1, 65 do
@@ -172,17 +174,34 @@ local function globe(anchor: BasePart, stage: number, high: boolean): (Model, Mo
             end
         end
     end
+    if wet then
+        -- Keep shallow water accents on actual seeded coastlines, not open ocean.
+        local count = 0
+        for i = 1, 260 do
+            local n = Geo.direction(i, 260, phase + 1.23)
+            local h = Geo.height(n, seed, craters)
+            if h > Config.WaterHeight - 0.58 and h < Config.WaterHeight - 0.18 then
+                local wave = primitive(world, "ball", Vector3.new(2.5, 0.11, 0.27), Geo.surfaceFrame(center + n * (Config.Radius + Config.WaterHeight), n, i * 1.41), oceanLight)
+                wave.Name, wave.Transparency = "Shoal", 0.30
+                count += 1
+                if count == (if compact then 13 else 24) then break end
+            end
+        end
+    end
     local clouds = Instance.new("Model")
     clouds.Name = "OrbitingWeather"
     if wet then
-        local halo = primitive(world, "ball", Vector3.one * 61, CFrame.new(center), rgb(93, 198, 243), Enum.Material.Neon)
-        halo.Transparency = 0.94
-        for i = 1, 13 do
-            local n = Geo.direction(i, 13, phase * 0.43)
+        for layer = 1, 2 do
+            local halo = primitive(world, "ball", Vector3.one * (56 + layer * 2.7), CFrame.new(center), rgb(84, 183, 255), Enum.Material.Neon)
+            halo.Name, halo.Transparency, halo.CanQuery = "Atmosphere", 0.945 + layer * 0.016, false
+        end
+        local cloudCount = if compact then 8 else 14
+        for i = 1, cloudCount do
+            local n = Geo.direction(i, cloudCount, phase * 0.43)
             local pivot = Geo.surfaceFrame(center + n * (34 + i % 3), n, i * 1.3)
             for j = 1, 3 do
                 local p = primitive(clouds, "ball", Vector3.new(4.5 + j * 1.4, 1.04 + j * 0.37, 4.0 + j * 0.71), pivot * CFrame.new(j * 2.15 - 4.1, j % 2 * 0.7, math.sin(j * 1.8) * 1.5), rgb(216, 234, 249))
-                p.Transparency = 0.21
+                p.Transparency = 0.17 + j * 0.07
             end
         end
     else
