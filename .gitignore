@@ -1,3 +1,4 @@
 Packages/
 *.rbxl.lock
 *.rbxlx.lock
+node_modules/

@@ -1,0 +1,6 @@
+{
+  "name": "corner-shift-checks",
+  "private": true,
+  "scripts": {"test": "node scripts/check-luau.mjs"},
+  "devDependencies": {"luau-web": "1.5.1"}
+}

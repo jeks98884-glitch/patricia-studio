@@ -255,16 +255,26 @@ function World.build()
     end
     local bus_red=RGB(178,35,38)
     local traffic: {{model: Model,x: number,z: number,dir: number,speed: number}}={}
-    local trafficDefs: {{string,Color3,number,number}}={
-        {'bus',bus_red,1,-190},{'taxi',RGB(32,34,38),1,-120},{'hatch',carPaint[1],1,-40},{'suv',carPaint[4],1,60},{'sport',RGB(236,170,40),1,130},
-        {'taxi',RGB(32,34,38),-1,-160},{'bus',bus_red,-1,-60},{'sedan',carPaint[2],-1,20},{'van',carPaint[3],-1,100},{'hatch',carPaint[7],-1,170},
+    local trafficDefs: {{kind: string, color: Color3, dir: number, x: number}}={
+        {kind='bus',color=bus_red,dir=1,x=-190},
+        {kind='taxi',color=RGB(32,34,38),dir=1,x=-120},
+        {kind='hatch',color=carPaint[1],dir=1,x=-40},
+        {kind='suv',color=carPaint[4],dir=1,x=60},
+        {kind='sport',color=RGB(236,170,40),dir=1,x=130},
+        {kind='taxi',color=RGB(32,34,38),dir=-1,x=-160},
+        {kind='bus',color=bus_red,dir=-1,x=-60},
+        {kind='sedan',color=carPaint[2],dir=-1,x=20},
+        {kind='van',color=carPaint[3],dir=-1,x=100},
+        {kind='hatch',color=carPaint[7],dir=-1,x=170},
     }
     for i,def in trafficDefs do
-        local car=Vehicles.build(def[1],def[2],nil)
-        car.Name='Traffic '..car.Name; car.Parent=street
-        local lane=if def[3]>0 then -44.5 else -39.5
-        local spd=if def[1]=='bus' then 9 elseif def[1]=='sport' then 22 else 11+(i*5)%9
-        table.insert(traffic,{model=car,x=def[4],z=lane,dir=def[3],speed=spd})
+        local car=Vehicles.build(def.kind,def.color,nil)
+        local lane=if def.dir>0 then -44.5 else -39.5
+        local spd=if def.kind=='bus' then 9 elseif def.kind=='sport' then 22 else 11+(i*5)%9
+        car.Name='Traffic '..car.Name
+        car:PivotTo(C(def.x,.08,lane)*CFrame.Angles(0,if def.dir>0 then 0 else math.pi,0))
+        car.Parent=street
+        table.insert(traffic,{model=car,x=def.x,z=lane,dir=def.dir,speed=spd})
     end
     local accumulated=0
     RunService.Heartbeat:Connect(function(dt: number)
