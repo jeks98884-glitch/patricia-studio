@@ -4,6 +4,7 @@ local RunService=game:GetService('RunService')
 local Workspace=game:GetService('Workspace')
 local UserInputService=game:GetService('UserInputService')
 local UpgradePanel=require(script.Parent.UpgradePanel)
+local GaragePanel=require(script.Parent.GaragePanel)
 local channel=game:GetService('ReplicatedStorage'):WaitForChild('CornerShift',20)
 if not channel then warn('Corner Shift server state did not appear. Check server Output.'); return end
 local state=channel
@@ -58,6 +59,7 @@ end
 local function stamp(seconds: number) local s=math.max(0,math.ceil(seconds)); return ('%d:%02d'):format(s//60,s%60) end
 local function set(t: TextLabel,s: string) if t.Text~=s then t.Text=s end end
 local shop=UpgradePanel.mount(gui,card,state)
+task.spawn(GaragePanel.mount,gui,state)
 local personalText = ''
 local personalUntil = 0
 local personalSuccess = false
@@ -96,7 +98,7 @@ local function show()
     set(receipt,('%d/5 stars  |  %+d net cash\n%d served  |  %d left  |  %d packs lost\n%d substitutions  |  $%d tips  |  $%d goal bonus'):format(n('Stars'),n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions'),n('Tips'),n('GoalBonus')))
     goal.Visible=phase=='open' and not minimize
     set(goal,('%s  |  Streak: %d\n$5 goal: %s'):format(get('Event') or 'Shift',n('Streak'),get('Goal') or ''))
-    help.Visible=phase~='open'; set(help,if phase=='prep' then 'Take groceries from the aisle or frozen from the freezer, then hand them over at checkout. Tap a prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
+    help.Visible=phase~='open'; set(help,if phase=='prep' then 'Take groceries from the aisle or frozen from the freezer, then hand them over at checkout. Tap a prompt or press E.' elseif phase=='closed' and state:GetAttribute('HasReceipt')==true then 'Service desk: upgrades, hire staff and expand the shop. Car dealer on the sidewalk: buy and drive cars.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase. The service desk hires staff and expands the shop.' else 'Progress is kept for this session only.')
 end
 state.AttributeChanged:Connect(function() dirty=true end)
 player:GetAttributeChangedSignal('Carry'):Connect(function() dirty=true end)

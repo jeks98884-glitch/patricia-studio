@@ -1,6 +1,7 @@
 --!strict
 local Workspace=game:GetService('Workspace')
 local RunService=game:GetService('RunService')
+local Vehicles=require(script.Parent.Vehicles)
 local World={}
 function World.build()
     local V, C, RGB = Vector3.new, CFrame.new, Color3.fromRGB
@@ -244,34 +245,26 @@ function World.build()
     for _,y in {1.77,2.07} do
         block(stop,'Bench backrest slat',-23.1,y,-23.27,4.25,.24,.15,RGB(125,93,66),M.Wood,false)
     end
-    -- A wider city: a facing block, a longer high street, moving traffic and a skyline.
-    local function makeCar(name: string,parent: Instance,color: Color3,solid: boolean): Model
-        local car=model(name,parent)
-        local body=block(car,'Painted body',0,1.46,0,10.1,1.72,4.36,color,M.Metal,solid)
-        car.PrimaryPart=body
-        block(car,'Tinted cabin',-.45,2.69,0,4.78,1.55,3.85,RGB(69,89,100),M.Glass,false)
-        block(car,'Roof',-.45,3.51,0,4.75,.16,3.83,color,M.Metal,false)
-        for _,x in {-3.2,3.1} do for _,z in {-2.12,2.12} do
-            part(car,'Wheel',V(.43,1.46,1.46),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),ink,M.Rubber,false,Enum.PartType.Cylinder,nil)
-            part(car,'Steel hub',V(.5,.71,.71),C(x,.85,z)*CFrame.Angles(0,math.pi/2,0),steel,M.Metal,false,Enum.PartType.Cylinder,nil)
-        end end
-        for _,z in {-1.38,1.38} do
-            block(car,'Headlamp lens',5.09,1.68,z,.08,.25,.72,ivory,M.Neon,false)
-            block(car,'Rear lamp lens',-5.09,1.7,z,.08,.28,.64,red,M.Neon,false)
-        end
-        return car
-    end
+    -- A wider city: a facing block, a longer high street, mixed London-style traffic and a skyline.
     local carPaint={RGB(96,120,112),RGB(150,62,52),RGB(214,205,184),RGB(63,83,128),RGB(196,150,70),RGB(48,52,58),RGB(120,110,140)}
+    local parkedKinds={'hatch','sedan','suv','taxi','van'}
     for i,spot in {{49,-49,0},{-71,-49,180},{-9,-49,0},{101,-49,180},{-118,-49,0}} do
-        local car=makeCar('Parked car',street,carPaint[i],true)
-        car:PivotTo(C(spot[1],1.46,spot[2])*CFrame.Angles(0,math.rad(spot[3]),0))
+        local car=Vehicles.build(parkedKinds[i],if parkedKinds[i]=='taxi' then RGB(32,34,38) else carPaint[i],{solid=true})
+        car.Name='Parked '..car.Name; car.Parent=street
+        car:PivotTo(C(spot[1],.08,spot[2])*CFrame.Angles(0,math.rad(spot[3]),0))
     end
-    local traffic: {{model: Model,x: number,speed: number}}={}
-    for i=1,6 do
-        local car=makeCar('Passing car',street,carPaint[(i+2)%#carPaint+1],false)
-        local x=-190+i*62
-        car:PivotTo(C(x,1.46,-44))
-        table.insert(traffic,{model=car,x=x,speed=11+(i*5)%9})
+    local bus_red=RGB(178,35,38)
+    local traffic: {{model: Model,x: number,z: number,dir: number,speed: number}}={}
+    local trafficDefs: {{string,Color3,number,number}}={
+        {'bus',bus_red,1,-190},{'taxi',RGB(32,34,38),1,-120},{'hatch',carPaint[1],1,-40},{'suv',carPaint[4],1,60},{'sport',RGB(236,170,40),1,130},
+        {'taxi',RGB(32,34,38),-1,-160},{'bus',bus_red,-1,-60},{'sedan',carPaint[2],-1,20},{'van',carPaint[3],-1,100},{'hatch',carPaint[7],-1,170},
+    }
+    for i,def in trafficDefs do
+        local car=Vehicles.build(def[1],def[2],nil)
+        car.Name='Traffic '..car.Name; car.Parent=street
+        local lane=if def[3]>0 then -44.5 else -39.5
+        local spd=if def[1]=='bus' then 9 elseif def[1]=='sport' then 22 else 11+(i*5)%9
+        table.insert(traffic,{model=car,x=def[4],z=lane,dir=def[3],speed=spd})
     end
     local accumulated=0
     RunService.Heartbeat:Connect(function(dt: number)
@@ -279,13 +272,15 @@ function World.build()
         if accumulated<1/30 then return end
         local step=accumulated; accumulated=0
         for _,t in traffic do
-            t.x+=t.speed*step
-            if t.x>200 then t.x=-200 end
-            t.model:PivotTo(C(t.x,1.46,-44))
+            t.x+=t.dir*t.speed*step
+            if t.x>205 then t.x=-205 elseif t.x<-205 then t.x=205 end
+            t.model:PivotTo(C(t.x,.08,t.z)*CFrame.Angles(0,if t.dir>0 then 0 else math.pi,0))
         end
     end)
-    block(street,'Far sidewalk',0,.08,-55,440,.25,10,RGB(147,147,132),M.Concrete,true)
-    block(street,'Far curb',0,.2,-50.3,440,.37,.35,trim,M.Concrete,false)
+    block(street,'Far sidewalk west',-37,.08,-55,366,.25,10,RGB(147,147,132),M.Concrete,true)
+    block(street,'Far sidewalk east',195,.08,-55,50,.25,10,RGB(147,147,132),M.Concrete,true)
+    block(street,'Far curb west',-37,.2,-50.3,366,.37,.35,trim,M.Concrete,false)
+    block(street,'Far curb east',195,.2,-50.3,50,.37,.35,trim,M.Concrete,false)
     for i=-24,24 do block(street,'Far edge paint',i*9,.09,-49.6,4,.019,.1,RGB(224,224,210),M.SmoothPlastic,false) end
     -- Dusk buildings: a deterministic pattern of lit windows keeps every district different.
     local function cityBlock(name: string,x: number,z: number,w: number,h: number,d: number,color: Color3,faceZ: number,rooftop: boolean)
@@ -314,7 +309,7 @@ function World.build()
     for i,x in {-73,-97,-121,65,89,113} do
         cityBlock('High street building '..i,x,2,22,12+(i*5)%9,31,plaster[(i+1)%#plaster+1],-1,i%2==1)
     end
-    for i=0,7 do
+    for i=0,6 do
         local x=-150+i*44
         cityBlock('Skyline tower '..i,x,-132,24,46+(i*17)%52,22,RGB(62+(i*9)%20,72+(i*7)%18,84+(i*5)%14),1,false)
     end
@@ -329,10 +324,11 @@ function World.build()
         end
     end
     for i=-9,9 do
-        if i%3~=0 then tree(i*19+7,-59,1+((i*3)%4)*.08) end
+        if i%3~=0 and math.abs(i*19+7-158)>14 then tree(i*19+7,-59,1+((i*3)%4)*.08) end
     end
     for i=-8,8 do
         local x=i*22+4
+        if math.abs(x-158)<14 then continue end
         block(street,'Far lamp post',x,4.9,-52.5,.28,9.8,.28,ink,M.Metal,false)
         block(street,'Far lamp head',x,9.9,-51.6,.5,.34,1.9,lamp,M.Neon,false)
         if i%2==0 then
@@ -352,6 +348,204 @@ function World.build()
     local billboardPost=model('Billboard',street)
     block(billboardPost,'Post',-99,10,-60,.8,20,.8,steel,M.Metal,false)
     sign(billboardPost,'Billboard face',-99,21,-60.5,16,6,'OPEN LATE','CORNER MARKET  /  FRESH & COLD',pine,ivory).Orientation=V(0,180,0)
+    -- London: a cross street to the river, a bridge, terraces, a clock tower and small details that make the city read as London.
+    local floorModels: {Model}={}
+    local roadX=158
+    do
+        local red2,stone=RGB(190,28,32),RGB(196,178,138)
+        local pave=RGB(147,147,132)
+        block(street,'Cross street',roadX,.016,-141,24,.13,182,RGB(48,53,58),M.Asphalt,true)
+        for i=0,19 do block(street,'Cross street centre line',roadX,.09,-56-i*9,.22,.019,5,RGB(224,224,210),M.SmoothPlastic,false) end
+        for _,side in {-1,1} do
+            block(street,'Cross street pavement',roadX+side*15,.08,-141,6,.25,182,pave,M.Concrete,true)
+            block(street,'Cross street curb',roadX+side*12.18,.2,-141,.35,.37,182,trim,M.Concrete,false)
+        end
+        for i=0,6 do
+            local z=-64-i*26
+            for _,side in {-1,1} do
+                block(street,'Cross lamp post',roadX+side*13.4,4.9,z,.28,9.8,.28,ink,M.Metal,false)
+                block(street,'Cross lamp head',roadX+side*12.6,9.8,z,1.7,.3,.5,lamp,M.Neon,false)
+                if i%2==1 then tree(roadX+side*14.5,z-13,1) end
+            end
+        end
+        -- The river, stone embankments that keep walkers out of the water, and a bridge the cars can cross.
+        local river=part(street,'River',V(440,.1,44),C(0,.01,-180),RGB(52,96,118),M.SmoothPlastic,false,nil,.1); river.Reflectance=.25
+        for _,z in {-157.2,-202.8} do
+            block(street,'Embankment wall',-37,.8,z,366,1.6,1.2,RGB(120,118,108),M.Concrete,true)
+            block(street,'Embankment wall',195,.8,z,50,1.6,1.2,RGB(120,118,108),M.Concrete,true)
+        end
+        local bridge=model('Tower-style bridge',street)
+        for _,side in {-1,1} do
+            block(bridge,'Parapet',roadX+side*12.4,.9,-180,.5,1.6,47,RGB(110,112,108),M.Concrete,true)
+            for i=0,5 do block(bridge,'Bridge lamp',roadX+side*12.4,2.6,-160-i*8.4,.3,2.4,.3,ink,M.Metal,false) end
+        end
+        for _,z in {-170,-190} do
+            for _,side in {-1,1} do
+                block(bridge,'Tower leg',roadX+side*18,15,z,5,30,6,RGB(168,160,140),M.Concrete,true)
+                for k=0,3 do block(bridge,'Turret',roadX+side*18,31+k*1.6,z,4-k*.9,1.6,4-k*.9,RGB(46,96,160),M.Metal,false) end
+                block(bridge,'Gold finial',roadX+side*18,38,z,.4,2,.4,RGB(214,170,72),M.Metal,false)
+                for _,y in {6,12,18,24} do block(bridge,'Tower slit',roadX+side*18,y,z-3.05,.9,2.6,.1,ink,M.Metal,false) end
+            end
+            block(bridge,'High girder',roadX,27,z,36,1.3,2,RGB(46,96,160),M.Metal,false)
+        end
+        block(bridge,'High walkway',roadX,29.6,-180,36,1,26,RGB(46,96,160),M.Metal,false)
+        for i=-4,4 do block(bridge,'Walkway truss',roadX+i*4,28.3,-180,.3,1.6,26,RGB(46,96,160),M.Metal,false) end
+        -- Brick terraces along both sides of the cross street.
+        local brickTones={RGB(156,98,72),RGB(176,146,104),RGB(214,206,190),RGB(132,68,58),RGB(166,124,92)}
+        local doorTones={RGB(24,43,74),RGB(32,70,52),RGB(120,28,36),RGB(24,26,30)}
+        local function terraceHouse(name: string,faceX: number,dir: number,z: number,index: number)
+            local h=model(name,street)
+            local tone=brickTones[index%#brickTones+1]
+            local height=13+(index%3)
+            block(h,'House wall',faceX-dir*4.5,height/2,z,9,height,6,tone,M.Brick,true)
+            local function fb(n: string,dx: number,y: number,dz: number,sx: number,sy: number,sz: number,color: Color3,mat: Enum.Material,solid: boolean?): Part
+                return block(h,n,faceX+dir*dx,y,z+dz,sx,sy,sz,color,mat,solid==true)
+            end
+            fb('Stone steps',.9,.45,-1,1.8,.7,2.6,RGB(150,148,140),M.Concrete,true)
+            fb('Front door',.08,2.5,-1,.16,3.8,1.7,doorTones[index%#doorTones+1],M.Wood)
+            fb('Door fanlight',.1,4.6,-1,.12,.6,1.7,RGB(231,181,111),M.Neon)
+            fb('Door surround',.14,2.6,-1,.1,4.2,2.2,RGB(232,228,214),M.Concrete)
+            fb('Bay window',.6,2.9,1.7,1.2,3.4,2.4,RGB(232,228,214),M.Concrete)
+            fb('Bay glass',1.22,2.9,1.7,.08,2.7,1.9,if (index+1)%3==0 then RGB(41,56,68) else RGB(231,181,111),if (index+1)%3==0 then M.Glass else M.Neon)
+            for fl,y in {7,10.6} do
+                for _,dz in {-1.7,1.7} do
+                    local lit=(index+fl+(if dz>0 then 1 else 0))%3~=0
+                    fb('Sash window',.1,y,dz,.14,2.5,1.7,if lit then RGB(231,181,111) else RGB(41,56,68),if lit then M.Neon else M.Glass)
+                    fb('Window frame',.16,y,dz,.1,2.8,2.0,RGB(232,228,214),M.Concrete)
+                    fb('Window sill',.4,y-1.4,dz,.6,.2,2.3,RGB(232,228,214),M.Concrete)
+                end
+            end
+            fb('Cornice',.35,height+.3,0,.9,.6,6.3,RGB(232,228,214),M.Concrete)
+            fb('Front railing',2.6,1.1,0,.1,1.2,6,ink,M.Metal)
+            local stack=block(h,'Chimney stack',faceX-dir*6.5,height+1.8,z,1.6,3.2,1.8,RGB(132,68,58),M.Brick,false)
+            for _,dz in {-.4,.4} do part(h,'Chimney pot',V(1.1,.7,.7),C(stack.Position.X,height+3.8,z+dz)*CFrame.Angles(0,0,math.pi/2),RGB(190,98,60),M.Concrete,false,Enum.PartType.Cylinder,nil) end
+        end
+        for k=0,8 do
+            terraceHouse('West terrace house '..k,138,1,-97-k*6,k)
+            terraceHouse('East terrace house '..k,178,-1,-97-k*6,k+2)
+        end
+        -- Small London details: red phone boxes, pillar boxes, an Underground sign and street names.
+        local function phoneBox(x: number,z: number)
+            local b=model('Red telephone box',street)
+            for _,dx in {-.9,.9} do for _,dz in {-.9,.9} do block(b,'Corner post',x+dx,2.1,z+dz,.22,4.2,.22,red2,M.Metal,false) end end
+            block(b,'Base',x,.65,z,2,1.3,2,red2,M.Metal,true)
+            block(b,'Roof',x,4.35,z,2.3,.35,2.3,red2,M.Metal,false)
+            block(b,'Crown',x,4.7,z,1.7,.35,1.7,red2,M.Metal,false)
+            block(b,'Crown top',x,5,z,1.1,.3,1.1,red2,M.Metal,false)
+            sign(b,'Telephone sign',x,4.05,z-1.06,1.7,.42,'TELEPHONE',nil,ivory,red2)
+            for _,side in {-1,1} do
+                block(b,'Glass',x+side*.98,2.9,z,.06,2.7,1.7,RGB(156,191,188),M.Glass,false).Transparency=.5
+                block(b,'Glass',x,2.9,z+side*.98,1.7,2.7,.06,RGB(156,191,188),M.Glass,false).Transparency=.5
+                for _,y in {2.1,2.9,3.7} do block(b,'Glazing bar',x+side*1,y,z,.08,.08,1.8,red2,M.Metal,false) end
+            end
+            local lampPart=block(b,'Phone lamp',x,3.9,z,.5,.2,.5,lamp,M.Neon,false)
+            local glow=Instance.new('PointLight'); glow.Color=lamp; glow.Brightness=.7; glow.Range=9; glow.Shadows=false; glow.Parent=lampPart
+        end
+        phoneBox(-58,-25.2); phoneBox(62,-25.2); phoneBox(roadX-17.5,-53.2)
+        local function pillarBox(x: number,z: number)
+            local b=model('Pillar box',street)
+            part(b,'Pillar',V(3.2,1.7,1.7),C(x,1.85,z)*CFrame.Angles(0,0,math.pi/2),red2,M.Metal,true,Enum.PartType.Cylinder,nil)
+            part(b,'Cap',V(.3,1.95,1.95),C(x,3.55,z)*CFrame.Angles(0,0,math.pi/2),red2,M.Metal,false,Enum.PartType.Cylinder,nil)
+            block(b,'Slot',x,2.8,z-.86,1.1,.18,.06,ink,M.Metal,false)
+            block(b,'Plaque',x,2.2,z-.86,.9,.5,.05,ivory,M.SmoothPlastic,false)
+        end
+        pillarBox(80,-25.2); pillarBox(-96,-25.2)
+        local function tubeSign(x: number,z: number)
+            local t=model('Underground entrance sign',street)
+            block(t,'Post',x,3.7,z,.3,7.4,.3,ink,M.Metal,false)
+            part(t,'Roundel ring',V(.3,4.4,4.4),C(x,8.1,z)*CFrame.Angles(0,math.pi/2,0),RGB(220,36,31),M.Metal,false,Enum.PartType.Cylinder,nil)
+            part(t,'Roundel centre',V(.34,2.9,2.9),C(x,8.1,z)*CFrame.Angles(0,math.pi/2,0),RGB(235,235,230),M.SmoothPlastic,false,Enum.PartType.Cylinder,nil)
+            sign(t,'Roundel bar',x,8.1,z-.22,5.6,1,'UNDERGROUND',nil,RGB(32,60,130),ivory)
+        end
+        tubeSign(108,-25.4)
+        block(street,'Street name post',140,3.3,-51.6,.25,6.6,.25,ink,M.Metal,false)
+        sign(street,'Street name',140,6.2,-51.9,7.6,1.5,'CORNER LANE','LONDON  SE1',ivory,ink)
+        -- A clock tower landmark with four lit faces.
+        local tx,tz=-178,-78
+        local tower=model('Clock tower',street)
+        block(tower,'Tower shaft',tx,17,tz,11,34,11,stone,M.Concrete,true)
+        for _,dx in {-5.6,5.6} do for _,dz in {-5.6,5.6} do block(tower,'Buttress',tx+dx,18,tz+dz,1.4,36,1.4,RGB(178,160,122),M.Concrete,false) end end
+        block(tower,'Clock room',tx,41,tz,12.6,14,12.6,stone,M.Concrete,true)
+        block(tower,'Belfry cornice',tx,48.4,tz,14,.9,14,RGB(178,160,122),M.Concrete,false)
+        block(tower,'Balcony ledge',tx,34.2,tz,13.4,.7,13.4,RGB(178,160,122),M.Concrete,false)
+        for k=0,3 do
+            local face=C(tx,0,tz)*CFrame.Angles(0,k*math.pi/2,0)
+            for _,y in {7,13,19,25,30} do
+                part(tower,'Window slit',V(1.1,3,.2),face*C(0,y,-5.55),RGB(41,56,68),M.Glass,false,nil,nil)
+            end
+            part(tower,'Clock rim',V(.4,9.6,9.6),face*C(0,41,-6.4)*CFrame.Angles(0,math.pi/2,0),RGB(214,170,72),M.Metal,false,Enum.PartType.Cylinder,nil)
+            part(tower,'Clock face',V(.44,8.6,8.6),face*C(0,41,-6.5)*CFrame.Angles(0,math.pi/2,0),ivory,M.Neon,false,Enum.PartType.Cylinder,nil)
+            for hr=0,11 do
+                local a=math.rad(hr*30)
+                part(tower,'Hour mark',V(.3,(if hr%3==0 then 1.1 else .6),.14),face*C(math.sin(a)*3.7,41+math.cos(a)*3.7,-6.78)*CFrame.Angles(0,0,a),ink,M.Metal,false,nil,nil)
+            end
+            part(tower,'Hour hand',V(.34,2.4,.16),face*C(0,41,-6.86)*CFrame.Angles(0,0,math.rad(185))*C(0,1.2,0),ink,M.Metal,false,nil,nil)
+            part(tower,'Minute hand',V(.26,3.4,.16),face*C(0,41,-6.94)*CFrame.Angles(0,0,math.rad(60))*C(0,1.7,0),ink,M.Metal,false,nil,nil)
+        end
+        local roofTone=RGB(58,92,84)
+        for k,s in {{13.6,1.2},{11,3},{8.4,3},{5.6,3},{3,3}} do
+            block(tower,'Tower roof',tx,49.6+(k-1)*2.6+s[2]/2,tz,s[1],s[2],s[1],roofTone,M.Metal,false)
+        end
+        block(tower,'Gold spire',tx,63,tz,.5,5.2,.5,RGB(214,170,72),M.Metal,false)
+    end
+    -- Car dealership kiosk on the sidewalk, with a display car on a turntable and a bay on the road in front of it.
+    do
+        local dealer=model('Car dealership',street)
+        local teal=RGB(36,84,98)
+        block(dealer,'Forecourt paving',-82,.24,-21.6,26,.07,9.6,RGB(120,122,118),M.Concrete,false)
+        block(dealer,'Dealer counter',-73,1.9,-19.6,7,3.2,2.2,teal,M.Metal,true)
+        block(dealer,'Counter top',-73,3.6,-19.6,7.4,.22,2.6,ink,M.Granite,false)
+        block(dealer,'Key rack',-73,5,-18.6,5,2.2,.2,ink,M.Metal,false)
+        for i=-2,2 do block(dealer,'Key fob',-73+i*.9,5.2,-18.45,.3,.5,.1,lamp,M.Neon,false) end
+        for _,x in {-76.9,-69.1} do block(dealer,'Canopy post',x,3.7,-23.7,.4,7.4,.4,ink,M.Metal,true) end
+        block(dealer,'Canopy roof',-73,7.6,-20.8,9.4,.4,7.2,teal,M.Metal,false)
+        sign(dealer,'Dealer sign',-73,6.3,-24.5,8.6,1.5,'CAR DEALER','BUY WITH GEMS',teal,ivory)
+        local turntable=part(dealer,'Turntable',V(.4,12,12),C(-89,.6,-21.6)*CFrame.Angles(0,0,math.pi/2),RGB(60,64,68),M.Metal,true,Enum.PartType.Cylinder,nil)
+        turntable.Name='Turntable'
+        local display=Vehicles.build('sport',RGB(236,170,40),nil)
+        display.Name='Display car'; display.Parent=dealer
+        display:PivotTo(C(-89,.8,-21.6)*CFrame.Angles(0,math.rad(18),0))
+    end
+    -- Optional extension floors, built once and attached to the shop when the owner buys them.
+    do
+        for level=2,3 do
+            local f=Instance.new('Model'); f.Name='Floor '..level..' extension'
+            local y0=12.62+(level-2)*11.9
+            local h=11.2; local cy=y0+h/2
+            block(f,'Front wall',0,cy,-18,53,h,.72,brick,M.Brick,true)
+            block(f,'Back wall',0,cy,18,53,h,.65,ivory,M.Brick,true)
+            for _,x in {-26,26} do block(f,'Side wall',x,cy,0,.62,h,36,ivory,M.Brick,true) end
+            block(f,'Roof slab',0,y0+h+.33,0,53.6,.65,36.8,ink,M.Concrete,true)
+            block(f,'Cornice',0,y0+h+.55,-18.4,54,.6,1.2,trim,M.Concrete,false)
+            for i=-4,4 do
+                local x=i*5.6
+                block(f,'Window frame',x,cy+.4,-18.4,3.4,5.2,.2,ink,M.Metal,false)
+                block(f,'Lit window',x,cy+.4,-18.52,3,4.8,.1,RGB(231,181,111),M.Neon,false)
+                block(f,'Mullion',x,cy+.4,-18.58,.12,4.8,.08,ink,M.Metal,false)
+                block(f,'Window sill',x,cy-2.2,-18.7,3.8,.22,.6,trim,M.Concrete,false)
+            end
+            if level==2 then
+                sign(f,'Floor sign',0,y0+.8,-18.6,14,1.5,'FLOOR 2','STOCKROOM  /  OFFICE',ink,ivory)
+            else
+                sign(f,'Floor sign',0,y0+.8,-18.6,14,1.5,'ROOFTOP CAFE','FLOOR 3  /  OPEN LATE',pine,ivory)
+                local deck=y0+h+.66
+                block(f,'Terrace rail',0,deck+.55,-17.4,52,.14,.14,steel,M.Metal,false)
+                for i=-12,12 do block(f,'Rail post',i*2.1,deck+.28,-17.4,.12,.56,.12,steel,M.Metal,false) end
+                for i,x in {-18,-6,6,18} do
+                    block(f,'Cafe planter',x,deck+.4,-15.6,2.6,.8,1.2,brick,M.Concrete,false)
+                    part(f,'Parasol pole',V(3.4,.18,.18),C(x+(if i%2==0 then 3 else -3),deck+1.7,-6)*CFrame.Angles(0,0,math.pi/2),steel,M.Metal,false,Enum.PartType.Cylinder,nil)
+                    part(f,'Parasol canopy',V(.22,5.6,5.6),C(x+(if i%2==0 then 3 else -3),deck+3.5,-6)*CFrame.Angles(0,0,math.pi/2),if i%2==0 then pine else ivory,M.Fabric,false,Enum.PartType.Cylinder,nil)
+                    block(f,'Cafe table',x+(if i%2==0 then 3 else -3),deck+.95,-6,2,.14,2,RGB(125,93,66),M.Wood,false)
+                end
+                for i=-10,10 do block(f,'String light',i*2.4,deck+3.9-math.abs(math.sin(i*.6))*.35,-14,.22,.22,.22,lamp,M.Neon,false) end
+            end
+            f.Parent=nil
+            table.insert(floorModels,f)
+        end
+    end
+    local function setFloors(count: number)
+        for i,f in floorModels do f.Parent=if count>=i+1 then world else nil end
+    end
     local spill=part(props,'Spill puddle',V(.047,2.4,3.5),C(5,.363,1)*CFrame.Angles(0,0,math.pi/2),RGB(139,177,175),M.Glass,false,Enum.PartType.Cylinder,1)
     local breaker=block(props,'Breaker cabinet',7,4.35,17.56,2.05,2.3,.58,grey,M.Metal,false)
     local breakerLamp=block(breaker,'Status lamp',7,4.75,17.23,.24,.22,.13,RGB(132,221,178),M.Neon,false)
@@ -364,6 +558,7 @@ function World.build()
     interact('StockFrozen',10.6,3.7,11.65,'Supplier: frozen','Buy frozen crate',1.05)
     interact('Tote',14.1,2.65,-5.3,'Insulated tote','Stage cooler',.85)
     interact('Phone',20.6,3.6,9.88,'Service desk','Call technician',.74)
+    interact('Dealer',-73,4.4,-21.6,'Car dealer','Browse cars',nil)
     interact('Mop',5,2.65,1,'Spilled drink','Mop spill',1.1)
     interact('Breaker',7,3.9,16.4,'Breaker panel','Restore power',1.1)
     prompts.Mop.Enabled=false; prompts.Breaker.Enabled=false
@@ -375,6 +570,6 @@ function World.build()
     local template = Workspace:FindFirstChild('SpawnLocation')
     if template and template:IsA('SpawnLocation') then template.Enabled=false end
     world.Parent=Workspace
-    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, fog=fog, beacon=beacon, warningLight=warningLight, spill=spill, breakerLamp=breakerLamp, circuit=circuit, bus=bus, busStop=arrivePivot, spawn=spawn}
+    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, fog=fog, beacon=beacon, warningLight=warningLight, spill=spill, breakerLamp=breakerLamp, circuit=circuit, bus=bus, busStop=arrivePivot, spawn=spawn, setFloors=setFloors, bay={x=-73,z=-33,heading=0}}
 end
 return World

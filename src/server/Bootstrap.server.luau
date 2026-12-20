@@ -7,6 +7,7 @@ local Rules=require(RS.CornerShiftShared.ShiftRules)
 local Catalog=require(RS.CornerShiftShared.UpgradeCatalog)
 local World=require(script.Parent.World)
 local ProfileStore=require(script.Parent.ProfileStore)
+local Garage=require(script.Parent.Garage)
 local map=World.build()
 local actors,spawn,stations=map.actors,map.spawn,map.prompts
 local freezer,shelf,bus,stopBus=map.indicator,map.stock,map.bus,map.busStop
@@ -69,7 +70,7 @@ local function checkpoint()
     end
 end
 
-local lastStock=-1; local lastPower=''; local wasAlert=false; local joinLimit=4
+local lastFloors=0; local lastStock=-1; local lastPower=''; local wasAlert=false; local joinLimit=4
 local duration=128
 local function clock() return Workspace:GetServerTimeNow() end
 local function news(text: string) state:SetAttribute('Note',text) end
@@ -94,6 +95,8 @@ local function publish()
         stat('Owned_'..entry.id,owned)
         stat('Unlocked_'..entry.id,Catalog.unlocked(entry,s.owned,s.days))
     end
+    local floors=if s.owned.floor3 then 3 elseif s.owned.floor2 then 2 else 1
+    if floors~=lastFloors then lastFloors=floors; map.setFloors(floors) end
     local head=line[1]
     stat('Order',if not head then '' elseif head.ready then head.name..(if head.vip then ' (VIP) wants ' else ' wants ')..(if head.quantity>1 then tostring(head.quantity)..' packs of ' else '')..(head.cold and 'frozen food' or 'groceries')..'.' else head.name..' is walking to checkout…')
     local target=if head and head.ready then head.model else nil
@@ -747,6 +750,9 @@ local function join(p: Player)
         end)
     end
 end
+Garage.start({state=state,prompt=stations.Dealer,bay=map.bay,parent=map.world,
+    admitted=function(p: Player): boolean return admitted[p]==true end,
+    onEnter=function(p: Player) releaseCarry(p) end})
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(function(p)
     if admitted[p] then admitted[p]=nil; lobbyCount-=1 end
@@ -827,7 +833,7 @@ RunService.Heartbeat:Connect(function(dt)
             s.cash+=bonus
             state:SetAttribute('GoalBonus',bonus); state:SetAttribute('Stars',Rules.stars(s)); state:SetAttribute('Tips',s.tips)
             state:SetAttribute('Margin',s.cash-s.startCash); status='closed'; closeAt=0; hasReceipt=true
-            news('Shift closed. The receipt includes up to $10 overhead plus staff wages. Check the service desk for upgrades.')
+            news('Shift closed. The receipt includes rent and staff wages. Check the service desk for upgrades.')
             checkpoint()
         end
     end

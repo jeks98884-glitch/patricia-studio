@@ -19,8 +19,10 @@ function Rules.reopen(s: Shift)
     s.tote=false; s.failed=false; s.emergency=false; s.repairAt=nil; s.holdAt=nil; s.power='cold'; s.inside=0
 end
 function Rules.capacity(s: Shift): (number, number)
-    local extra=s.owned.storage==true
-    return (if extra then 24 else 16),(if extra then 16 else 10)
+    if s.owned.floor3 then return 40,26 end
+    if s.owned.floor2 then return 32,20 end
+    if s.owned.storage then return 24,16 end
+    return 16,10
 end
 function Rules.quote(s: Shift, cold: boolean): (number, number)
     if cold then return (if s.owned.supplier then 11 else 14),6 end
@@ -95,6 +97,9 @@ local function exactSale(s: Shift): number
     return tip
 end
 local wages: {[string]: number}={cashier=4,stocker=3,cleaner=3}
+function Rules.rent(s: Shift): number
+    return 10+(if s.owned.floor2 then 4 else 0)+(if s.owned.floor3 then 6 else 0)
+end
 function Rules.wage(s: Shift): number
     local total=0
     for id,pay in wages do if s.owned[id] then total+=pay end end
@@ -115,7 +120,7 @@ function Rules.give(s: Shift, asksCold: boolean, carriedCold: boolean, have: num
     local units=quantity or 1
     if have<units then return false,('This order needs %d packs. You carry %d.'):format(units,have),nil end
     if carriedCold and not asksCold then return false,'They asked for groceries, not frozen food.',nil end
-    local markup=if s.owned.marketing then 1 else 0
+    local markup=(if s.owned.marketing then 1 else 0)+(if s.owned.floor3 then 1 else 0)
     local premium=if vip==true and s.owned.vip then 4 else 0
     local exact=asksCold==carriedCold
     s.sales+=1
@@ -128,7 +133,7 @@ function Rules.give(s: Shift, asksCold: boolean, carriedCold: boolean, have: num
 end
 function Rules.serve(s: Shift, asksCold: boolean, vip: boolean?, quantity: number?): (boolean, string, number?)
     local units=quantity or 1
-    local markup=if s.owned.marketing then 1 else 0
+    local markup=(if s.owned.marketing then 1 else 0)+(if s.owned.floor3 then 1 else 0)
     local premium=if vip==true and s.owned.vip then 4 else 0
     local exact=not asksCold or (s.power=='cold' and s.frozen>=units)
     if asksCold and exact then
@@ -170,7 +175,7 @@ end
 function Rules.finish(s: Shift): number
     if s.power~='cold' then s.lost+=s.frozen; s.frozen=0 end
     s.frozen+=s.held; s.held=0
-    s.cash=math.max(0,s.cash-10-Rules.wage(s))
+    s.cash=math.max(0,s.cash-Rules.rent(s)-Rules.wage(s))
     return s.cash-s.startCash
 end
 function Rules.purchase(s: Shift, id: string): (string, boolean)
