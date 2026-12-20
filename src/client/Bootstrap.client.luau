@@ -11,6 +11,7 @@ local Fragments = require(Controllers.FragmentController)
 local UI = require(Controllers.UIController)
 local Wildlife = require(Controllers.WildlifeController)
 local Settlement = require(Controllers.SettlementController)
+local Modern = require(Controllers.ModernController)
 
 local universe = Workspace:WaitForChild(Config.Universe)
 local worlds = universe:WaitForChild(Config.Planets)
@@ -24,6 +25,7 @@ moveSky(own.Position)
 local showPlanet = Planet.start(worlds, visuals, own)
 local showWildlife = Wildlife.start(visuals, own)
 local showSettlement = Settlement.start(visuals, own)
+local showModern = Modern.start(visuals, own)
 local showFragments, collect = Fragments.start(visuals, own, remote)
 local aimCamera = Camera.start(own, collect)
 local current = own
@@ -37,17 +39,21 @@ local function focus(target: BasePart)
     showPlanet(target)
     showWildlife(target)
     showSettlement(target)
+    showModern(target)
     moveSky(target.Position)
     if updateHud then updateHud(target) end
 end
 
 updateHud = UI.start(own, remote, function(action)
-    if action == "home" then focus(own) return end
+    if action == "home" then
+        focus(own)
+        return
+    end
     local targets: {BasePart} = {own}
     for _, candidate in worlds:GetChildren() do
         if candidate:IsA("BasePart") and candidate ~= own then table.insert(targets, candidate) end
     end
-    table.sort(targets, function(a, b) return a.Name < b.Name end)
+    table.sort(targets, function(a: BasePart, b: BasePart) return a.Name < b.Name end)
     local index = table.find(targets, current) or 0
     focus(targets[index % #targets + 1])
 end)

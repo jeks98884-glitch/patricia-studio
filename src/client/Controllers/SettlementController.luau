@@ -62,7 +62,7 @@ function Settlement.start(parent: Instance, initial: BasePart): (BasePart) -> ()
         local tree = Geo.starterTree(seed, craters)
         local center = focused.Position
         local phase = (seed % 6283) * 0.001
-        local village, score = tree, -math.huge
+        local village = Geo.settlementSite(seed, craters, tree)
         local seaside, shoreScore = tree, -math.huge
         local function surface(n: Vector3, yaw: number, offset: number): CFrame
             return Geo.surfaceFrame(center + n * (Game.Radius + Geo.height(n, seed, craters) + offset), n, yaw)
@@ -70,10 +70,6 @@ function Settlement.start(parent: Instance, initial: BasePart): (BasePart) -> ()
         for i = 1, 296 do
             local n = Geo.direction(i, 296, phase)
             local h = Geo.height(n, seed, craters)
-            if h > 1.40 and h < 4.5 and tree:Dot(n) < 0.97 then
-                local value = -math.abs(tree:Dot(n) - 0.69) - math.abs(h - 2.65) * 0.12
-                if value > score then village, score = n, value end
-            end
             if math.abs(h - Game.WaterHeight) < 0.65 then
                 local value = -math.abs(tree:Dot(n) - 0.57) - math.abs(h - Game.WaterHeight) * 0.34
                 if value > shoreScore then seaside, shoreScore = n, value end
@@ -158,12 +154,13 @@ function Settlement.start(parent: Instance, initial: BasePart): (BasePart) -> ()
     watch(initial)
     local spin, interval = 0, 0
     RunService.Heartbeat:Connect(function(dt)
-        if not fan or not rotor then return end
+        local activeFan, activeRotor = fan, rotor
+        if not activeFan or not activeRotor then return end
         interval += dt
         if interval < 0.045 then return end
         spin = (spin + interval * 0.69) % (2 * math.pi)
         interval = 0
-        fan:PivotTo(rotor * CFrame.Angles(0, 0, spin))
+        activeFan:PivotTo(activeRotor * CFrame.Angles(0, 0, spin))
     end)
     return watch
 end

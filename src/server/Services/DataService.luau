@@ -31,7 +31,7 @@ local function normalize(userId: number, raw: any): Profile
     local seed = Geometry.seedForUser(userId)
     local stage = int(value.stage, 1, 1, Economy.MaxStage)
     return {
-        projects = if stage < Economy.SettlementStage then 0 else int(value.projects, 0, 0, 2 ^ #Economy.Projects - 1),
+        projects = bit32.band(int(value.projects, 0, 0, 2 ^ #Economy.Projects - 1), Economy.projectMaskLimit(stage)),
         discoveries = if stage < Economy.LifeStage then 0 else int(value.discoveries, Economy.FirstDiscoveries, Economy.FirstDiscoveries, #Catalog),
         expeditionAt = if stage < Economy.LifeStage then 0 else int(value.expeditionAt, 0, 0, now + Economy.ExpeditionSeconds),
         seed = int(value.seed, seed, 1, 2147483646),

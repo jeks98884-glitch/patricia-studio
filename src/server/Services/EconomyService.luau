@@ -85,7 +85,7 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, fragment: any
     elseif action == "BuildProject" then
         if profile.stage < Economy.SettlementStage or typeof(fragment) ~= "number" or fragment ~= math.floor(fragment) or fragment < 1 or fragment > #Economy.Projects then return end
         local project = Economy.Projects[fragment]
-        if Economy.hasProject(profile.projects, fragment) or profile.matter < project.cost then return end
+        if not Economy.canBuild(profile.stage, profile.projects, fragment) or profile.matter < project.cost then return end
         profile.matter -= project.cost
         profile.projects = bit32.bor(profile.projects, bit32.lshift(1, fragment - 1))
         player:SetAttribute("Matter", profile.matter)

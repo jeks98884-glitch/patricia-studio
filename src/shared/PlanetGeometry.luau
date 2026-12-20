@@ -57,6 +57,21 @@ function Geometry.starterTree(seed: number, craters: {{normal: Vector3, width: n
     return normal, height
 end
 
+-- Preserve the historic village coordinates as new eras add their own districts.
+function Geometry.settlementSite(seed: number, craters: {{normal: Vector3, width: number, depth: number}}, tree: Vector3): Vector3
+    local phase = (seed % 6283) * 0.001
+    local village, score = tree, -math.huge
+    for i = 1, 296 do
+        local n = Geometry.direction(i, 296, phase)
+        local h = Geometry.height(n, seed, craters)
+        if h > 1.40 and h < 4.5 and tree:Dot(n) < 0.97 then
+            local value = -math.abs(tree:Dot(n) - 0.69) - math.abs(h - 2.65) * 0.12
+            if value > score then village, score = n, value end
+        end
+    end
+    return village
+end
+
 function Geometry.surfaceFrame(position: Vector3, normal: Vector3, yaw: number): CFrame
     local axis = if math.abs(normal.Y) > 0.96 then Vector3.xAxis else Vector3.yAxis
     local right = axis:Cross(normal).Unit
