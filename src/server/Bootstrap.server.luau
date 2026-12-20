@@ -1,39 +1,316 @@
 --!strict
-local Players = game:GetService("Players")
-Players.CharacterAutoLoads = false
-local PlanetService = require(script.Parent.Services.PlanetService)
-local Data = require(script.Parent.Services.DataService)
-local Economy = require(script.Parent.Services.EconomyService)
-local joining: {[Player]: boolean} = {}
-local closing = false
-
-local function join(player: Player)
-    if joining[player] or PlanetService.anchor(player) then return end
-    joining[player] = true
-    local profile, persistent, offline = Data.load(player)
-    joining[player] = nil
-    if closing or player.Parent ~= Players then
-        Data.release(player)
-        return
+local Workspace=game:GetService('Workspace')
+local Players=game:GetService('Players')
+local RS=game:GetService('ReplicatedStorage')
+local RunService=game:GetService('RunService')
+local Rules=require(RS.CornerShiftShared.ShiftRules)
+local World=require(script.Parent.World)
+local ProfileStore=require(script.Parent.ProfileStore)
+local map=World.build()
+local actors,spawn,stations=map.actors,map.spawn,map.prompts
+local freezer,shelf,bus,stopBus=map.indicator,map.stock,map.bus,map.busStop
+local hiddenBus=stopBus+Vector3.new(-115,0,0)
+local state=Instance.new('Folder'); state.Name='CornerShift'
+local feedback=Instance.new('RemoteEvent'); feedback.Name='Feedback'; feedback.Parent=state
+state:SetAttribute('Persistent',false)
+state.Parent=RS
+local stockParts: {{slot: number, part: BasePart}}={}
+for _,m in shelf:GetChildren() do
+    local slot=m:GetAttribute('Slot')
+    if typeof(slot)=='number' then
+        for _,p in m:GetChildren() do
+            if p:IsA('BasePart') then table.insert(stockParts,{slot=slot,part=p}) end
+        end
     end
-    if not profile then
-        player:Kick("Could not load your planet. Please rejoin shortly. / Не удалось загрузить планету. Войдите чуть позже.")
-        return
+end
+local V, C, RGB=Vector3.new,CFrame.new,Color3.fromRGB
+local gone=V(-12,.36,-27)
+local doorway=V(-1.5,.36,-17)
+local inside=V(-1.5,.36,-13)
+local turn=V(-8,.36,-12.9)
+local first=V(-13.8,.36,-11.8)
+type Piece={part: Part,offset: Vector3,swing: number?}
+type Customer={name: string,cold: boolean,pos: Vector3,approach: Vector3,joined: boolean,ready: boolean,
+    leaving: boolean,patience: number,phase: number,heading: Vector3,path: {Vector3},goal: Vector3?,model: Model,parts: {Piece}}
+type Order={time: number,id: number,cold: boolean}
+type Action=(number) -> string?
+local s=Rules.new()
+local status: 'prep' | 'open' | 'closed'='prep'
+local closeAt,busAt,callAt=0,0,0
+local busStart: number?=nil
+local hasReceipt=false
+local eventName='Freezer failure'
+local wave: {Order}={}; local line: {Customer}={}; local customers: {Customer}={}
+local admitted: {[Player]: boolean}={}; local lobbyCount=0
+local hostId: number?=nil
+local profile: ProfileStore.Session?=nil
+local loading=true
+local function checkpoint()
+    local current=profile
+    if current then
+        ProfileStore.save(current,{cash=s.cash,groceries=s.groceries,frozen=s.frozen,day=s.days,
+            cooling=s.upgrades,express=s.signage},function(saved)
+            state:SetAttribute('Persistent',saved)
+            if not saved then state:SetAttribute('SaveNotice','Progress could not be saved. This shop is session-only now.') end
+        end)
     end
-    Economy.add(player, persistent, offline)
-    PlanetService.create(player, profile.seed, profile.stage, profile.discoveries, profile.projects)
 end
 
-Players.PlayerAdded:Connect(join)
-Players.PlayerRemoving:Connect(function(player)
-    Economy.remove(player)
-    PlanetService.remove(player)
-    Data.release(player)
+local lastStock=-1; local lastPower=''; local joinLimit=4
+local duration=128
+local function clock() return Workspace:GetServerTimeNow() end
+local function news(text: string) state:SetAttribute('Note',text) end
+local function stat(k: string,v: string | number | boolean) if state:GetAttribute(k)~=v then state:SetAttribute(k,v) end end
+local function publish()
+    stat('Phase',status); stat('Event',eventName); stat('Crew',lobbyCount); stat('HasReceipt',hasReceipt); stat('Day',s.days); stat('Cash',s.cash); stat('Stock',s.groceries)
+    stat('Frozen',s.frozen); stat('Held',s.held); stat('Line',#line); stat('Served',s.sales)
+    stat('Left',s.walked); stat('Lost',s.lost); stat('Substitutions',s.substitutions)
+    stat('Power',s.power); stat('CloseAt',closeAt); stat('HoldAt',s.holdAt or 0)
+    stat('RepairAt',s.repairAt or 0); stat('Tote',s.tote); stat('Upgrade',s.upgrades)
+    local head=line[1]
+    stat('Order',head and head.ready and (head.name..' wants '..(head.cold and 'frozen food' or 'groceries')..'.') or '')
+    if s.groceries~=lastStock then
+        lastStock=s.groceries
+        for _,item in stockParts do
+            item.part.Transparency=if item.slot<=s.groceries then 0 else 1
+        end
+    end
+    if s.power~=lastPower then
+        lastPower=s.power; freezer.Color=(s.power=='cold') and RGB(130,223,178) or RGB(244,103,66)
+    end
+    local b,tote,phone=stations.Board,stations.Tote,stations.Phone
+    b.Enabled=not loading
+    b.ActionText=if status=='prep' then 'Open shop' elseif status=='closed' then 'Open next shift' else 'Check shift'
+    tote.ActionText=if s.tote then 'Check tote' else 'Stage tote ($7)'
+    phone.ActionText=if status~='closed' then 'Call technician ($15)' elseif not s.upgrades then 'Buy cooling kit ($28)'
+        elseif not s.signage then 'Buy express checkout ($42)' else 'Check upgrades'
+    stations.Freezer.ActionText=if s.power=='cold' then 'Inspect freezer' else 'Transfer frozen stock'
+    stations.Register.HoldDuration=if s.signage then .2 else .38
+end
+local names={'Maya','Jordan','Sam','Alex','Casey','Riley','Avery','Morgan','Drew','Quinn','Jamie','Taylor'}
+local jackets={RGB(170,104,78),RGB(80,117,130),RGB(129,145,90),RGB(106,95,134),RGB(155,112,89)}
+local complexions={RGB(210,158,122),RGB(149,104,83),RGB(221,175,143),RGB(118,80,68)}
+local function figure(index: number,pos: Vector3,name: string): (Model,{Piece})
+    local m=Instance.new('Model'); m.Name=name
+    local function piece(label: string,z: Vector3,offset: Vector3,col: Color3,shape: Enum.PartType?): Piece
+        local p=Instance.new('Part'); p.Name=label; p.Anchored=true; p.Size=z; p.CFrame=C(pos+offset)
+        p.Color=col; p.Material=Enum.Material.SmoothPlastic; p.CanCollide=false; p.CanQuery=false; p.CanTouch=false; p.CastShadow=false
+        p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth
+        if shape then p.Shape=shape end
+        p.Parent=m; return {part=p,offset=offset,swing=nil}
+    end
+    local skin=complexions[index%#complexions+1]; local coat=jackets[index%#jackets+1]
+    local dark=RGB(43,48,54); local hair=RGB(55,40,31)
+    local list: {Piece}={}
+    local function add(a: Piece): Piece table.insert(list,a); return a end
+    add(piece('Jacket',V(1.56,1.55,.78),V(0,2.9,0),coat,nil))
+    add(piece('Zip',V(.09,1.26,.055),V(0,2.95,-.411),RGB(197,180,143),nil))
+    add(piece('Collar',V(.7,.16,.57),V(0,3.72,-.035),dark,nil))
+    local head=add(piece('Head',V(.91,1.06,.89),V(0,4.35,0),skin,Enum.PartType.Ball))
+    add(piece('Hair',V(.92,.54,.87),V(0,4.66,.056),hair,Enum.PartType.Ball))
+    for _,d in {-1,1} do
+        local eye=V(d*.157,4.39,-.426)
+        add(piece('Eye',V(.067,.075,.06),eye,dark,Enum.PartType.Ball))
+        add(piece('Sleeve',V(.32,1.22,.55),V(d*.94,2.96,0),coat,nil)).swing=-d
+        add(piece('Hand',V(.278,.28,.29),V(d*.94,2.25,0),skin,Enum.PartType.Ball)).swing=-d
+        add(piece('Trousers',V(.65,1.54,.71),V(d*.36,1.36,0),dark,nil)).swing=d
+        add(piece('Shoe',V(.67,.35,.87),V(d*.36,.4,-.13),RGB(214,202,177),nil)).swing=d
+    end
+    local g=Instance.new('BillboardGui'); g.AlwaysOnTop=false; g.Size=UDim2.fromOffset(116,23)
+    g.StudsOffset=V(0,.78,0); g.MaxDistance=22; g.Parent=head.part
+    local t=Instance.new('TextLabel'); t.Size=UDim2.fromScale(1,1); t.BackgroundTransparency=.22
+    t.BackgroundColor3=RGB(28,39,45); t.TextColor3=RGB(247,226,192); t.Font=Enum.Font.GothamMedium; t.TextSize=13
+    t.Text=name; t.Parent=g
+    local corner=Instance.new('UICorner'); corner.CornerRadius=UDim.new(0,6); corner.Parent=t
+    m.Parent=actors
+    return m,list
+end
+local function route(n: Customer,path: {Vector3})
+    n.path=table.clone(path); n.ready=false
+end
+local function slot(i: number) return first+V((i-1)*2.55,0,-math.min(i-1,3)*.32) end
+local function arrange()
+    for i,n in line do
+        local goal=slot(i)
+        if n.goal~=goal then
+            n.goal=goal
+            if n.joined then route(n,{goal}) else route(n,{n.approach,doorway,inside,turn,goal}) end
+        end
+    end
+end
+local function exit(n: Customer)
+    n.leaving=true; route(n,{turn,inside,doorway,V(-1.5,.36,-24),gone})
+end
+local function removeLine(i: number)
+    local n=table.remove(line,i)
+    if n then exit(n); arrange() end
+end
+local function admit(order: Order,now: number)
+    local name=names[(order.id-1)%#names+1]
+    local pos=gone+V((order.id%2)*1.5,0,0)
+    local model,parts=figure(order.id,pos,name)
+    local n: Customer={name=name,cold=order.cold,pos=pos,approach=V(-1.5,.36,-25.6),
+        joined=false,ready=false,leaving=false,patience=now+(if lobbyCount>1 then 33 else 43)+(if s.signage then 10 else 0),
+        phase=0,heading=V(0,0,1),path={},goal=nil,model=model,parts=parts}
+    table.insert(customers,n); table.insert(line,n); arrange()
+end
+local function pose(n: Customer,moving: boolean)
+    local frame=CFrame.lookAt(n.pos,n.pos+n.heading)
+    for _,p in n.parts do
+        local stride=if moving then math.sin(n.phase)*(p.swing or 0)*.22 else 0
+        p.part.CFrame=frame*C(p.offset+V(0,math.abs(stride)*.21,stride))
+    end
+end
+local function stepActors(dt: number)
+    for i=#customers,1,-1 do
+        local n=customers[i]; local goal=n.path[1]
+        if goal then
+            local delta=goal-n.pos; local dist=delta.Magnitude
+            if dist<6.9*dt+.015 then
+                n.pos=goal; table.remove(n.path,1)
+                if goal==turn and not n.leaving then n.joined=true end
+                if #n.path==0 and not n.leaving then
+                    n.ready=true; n.joined=true; n.heading=V(0,0,1)
+                end
+            else
+                n.heading=delta.Unit; n.pos+=n.heading*6.9*dt; n.phase+=dt*11
+            end
+            pose(n,#n.path>0)
+        elseif n.leaving then
+            n.model:Destroy(); table.remove(customers,i)
+        end
+    end
+end
+local function start()
+    if status=='closed' then Rules.nextDay(s) end
+    hasReceipt=false; status='open'; local now=clock(); closeAt=now+duration; busAt=now+33; callAt=busAt
+    busStart=nil; bus:PivotTo(hiddenBus); table.clear(wave)
+    eventName=if s.days%3==2 then 'Double bus rush' elseif s.days%3==0 then 'Cold order rush' else 'Freezer failure'
+    local id=0; local count=math.clamp(lobbyCount,1,4)
+    local function schedule(sec: number,cold: boolean) id+=1; table.insert(wave,{time=now+sec,id=id,cold=cold}) end
+    schedule(2,false); schedule(14,true); schedule(24,false)
+    for i=1,count+2+(if s.days%3==2 then 3 else 0) do
+        schedule(39+(i-1)*(if count==1 then 4.5 else 3),s.days%3==0 or i%3~=0)
+    end
+    schedule(77,false); schedule(88,true); schedule(101,false)
+    news('Shop open. Use the checkout when a customer reaches the counter.'); publish()
+end
+local function register(_now: number): string
+    if status~='open' then return 'The shop is closed.' end
+    local n=line[1]
+    if not n or not n.ready then return 'Nobody is at the register yet.' end
+    local sold,text=Rules.serve(s,n.cold)
+    if sold then removeLine(1) end
+    return text
+end
+local lastAction: {[Player]: number}={}
+local function bind(name: string,fn: Action)
+    local prompt=stations[name]
+    local station=prompt.Parent
+    assert(station and station:IsA('BasePart'))
+    prompt.Triggered:Connect(function(p: Player)
+        if loading or not admitted[p] or not prompt.Enabled then return end
+        local char=p.Character
+        if not char then return end
+        local root=char:FindFirstChild('HumanoidRootPart'); local hum=char:FindFirstChildOfClass('Humanoid')
+        if not root or not root:IsA('BasePart') or not hum or hum.Health<=0 then return end
+        if (root.Position-station.Position).Magnitude>10.25 then return end
+        local ray=RaycastParams.new(); ray.FilterType=Enum.RaycastFilterType.Exclude
+        ray.FilterDescendantsInstances={char}
+        if Workspace:Raycast(root.Position,station.Position-root.Position,ray) then return end
+        local now=clock()
+        if now-(lastAction[p] or 0)<.45 then return end
+        lastAction[p]=now
+        local text=fn(now)
+        if text then feedback:FireClient(p,text) end
+        publish()
+    end)
+end
+bind('Board',function(_now: number): string?
+    if status~='open' then start() return nil end
+    return 'Finish the rush before closing. The receipt appears automatically.'
 end)
-for _, player in Players:GetPlayers() do task.spawn(join, player) end
-
+bind('Register',register)
+bind('Stock',function(_now: number) if status=='closed' then return 'Restock after opening the next shift.' end; return Rules.restock(s) end)
+bind('Tote',function(_now: number) if status=='closed' then return 'Stage a tote after opening the next shift.' end; return Rules.tote(s) end)
+bind('Phone',function(now)
+    if status=='closed' then
+        local before=s.cash
+        local text=if s.upgrades then Rules.signage(s) else Rules.prepare(s)
+        if s.cash~=before then checkpoint() end
+        return text
+    end
+    return Rules.call(s,now)
+end)
+bind('Freezer',function(_now: number) return Rules.transfer(s) end)
+local function join(p: Player)
+    if admitted[p] then return end
+    if lobbyCount>=joinLimit then p:Kick('Corner Shift is for a group of up to four players.'); return end
+    admitted[p]=true; lobbyCount+=1; p.RespawnLocation=spawn
+    local character=p.Character
+    if character then character:PivotTo(spawn.CFrame+V(0,3,0)) end
+    if hostId==nil then
+        local privateOwner=game.PrivateServerOwnerId
+        local ownerId=if privateOwner>0 then privateOwner else p.UserId
+        hostId=ownerId
+        task.spawn(function()
+            local opened,loaded=ProfileStore.load(ownerId)
+            profile=opened
+            if loaded then
+                s.cash=loaded.cash; s.groceries=loaded.groceries; s.frozen=loaded.frozen; s.days=loaded.day
+                s.upgrades=loaded.cooling; s.signage=loaded.express; status='closed'
+                news('Welcome back. Open the next shift at the board or purchase an upgrade at the service desk.')
+            else
+                news('Open at the shift board. Stage a tote before the evening rush if you want a backup.')
+            end
+            state:SetAttribute('Persistent',opened.enabled)
+            loading=false; publish()
+        end)
+    end
+end
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(function(p)
+    if admitted[p] then admitted[p]=nil; lobbyCount-=1 end
+    lastAction[p]=nil
+end)
+news('Getting the shop ready.'); publish()
+for _,p in Players:GetPlayers() do join(p) end
 game:BindToClose(function()
-    closing = true
-    Economy.stop()
-    Data.stop()
+    local current=profile
+    if current then ProfileStore.flush(current) end
+end)
+local elapsed=0
+RunService.Heartbeat:Connect(function(dt)
+    elapsed+=dt; if elapsed<.085 then return end
+    local step=math.min(.18,elapsed); elapsed=0
+    local now=clock()
+    local movingSince=busStart
+    if movingSince then
+        local k=math.clamp((now-movingSince)/5.1,0,1)
+        bus:PivotTo(hiddenBus+V(115*(k*(2-k)),0,0))
+        if k>=1 then busStart=nil end
+    end
+    if status=='open' then
+        if busAt>0 and now>=busAt-4 then busAt=0; busStart=now end
+        if callAt>0 and now>=callAt then
+            callAt=0; Rules.breakdown(s,now)
+            news('Freezer failed as the bus pulled in. Transfer cold stock, call service, or stay on checkout.')
+        end
+        local event=Rules.tick(s,now); if event then news(event) end
+        while wave[1] and now>=wave[1].time do
+            local order=table.remove(wave,1)
+            if order then admit(order,now) end
+        end
+        for i=#line,1,-1 do
+            if now>=line[i].patience then s.walked+=1; removeLine(i) end
+        end
+        if now>=closeAt or (not wave[1] and #line==0 and callAt==0) then
+            s.walked+=#line
+            while #line>0 do removeLine(#line) end
+            state:SetAttribute('Margin',Rules.finish(s)); status='closed'; closeAt=0; hasReceipt=true
+            news('Shift closed. The receipt includes up to $10 overhead. Check the service desk for upgrades.')
+            checkpoint()
+        end
+    end
+    stepActors(step); publish()
 end)

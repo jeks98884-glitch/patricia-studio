@@ -1,20 +1,41 @@
 {
-  "name": "patricia-studio",
+  "name": "Corner Shift",
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Shared": { "$path": "src/shared" }
+      "CornerShiftShared": { "$path": "src/shared" }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",
-      "Server": { "$path": "src/server" }
+      "CornerShiftServer": { "$path": "src/server" }
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "Client": { "$path": "src/client" }
+        "CornerShiftClient": { "$path": "src/client" }
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "ClockTime": 18.02,
+        "Brightness": 2.1,
+        "Ambient": [0.4314, 0.4, 0.4039],
+        "OutdoorAmbient": [0.4941, 0.5137, 0.5804],
+        "ExposureCompensation": 0.13,
+        "EnvironmentDiffuseScale": 0.43,
+        "EnvironmentSpecularScale": 0.28
+      },
+      "CornerShiftDusk": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": 0.012,
+          "Contrast": 0.035,
+          "Saturation": -0.08,
+          "TintColor": [1, 0.9569, 0.9098]
+        }
       }
     }
   }

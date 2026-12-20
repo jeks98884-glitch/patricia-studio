@@ -1,0 +1,214 @@
+--!strict
+local Workspace=game:GetService('Workspace')
+local World={}
+function World.build()
+    local V, C, RGB = Vector3.new, CFrame.new, Color3.fromRGB
+    local M = Enum.Material
+    local ink, ivory, pine, gold = RGB(27,38,44), RGB(247,224,181), RGB(26,94,87), RGB(224,151,72)
+    local steel, grey, brick = RGB(101,122,124), RGB(66,73,76), RGB(130,73,61)
+    local trim, lamp, red = RGB(205,202,178), RGB(255,219,161), RGB(172,67,53)
+    local world = Instance.new('Folder'); world.Name = 'CornerShift'
+    local shell = Instance.new('Folder'); shell.Name = 'Building'; shell.Parent = world
+    local props = Instance.new('Folder'); props.Name = 'Fixtures'; props.Parent = world
+    local street = Instance.new('Folder'); street.Name = 'Street'; street.Parent = world
+    local actors = Instance.new('Folder'); actors.Name = 'Customers'; actors.Parent = world
+    local stations = Instance.new('Folder'); stations.Name = 'Stations'; stations.Parent = world
+    local function model(name: string, parent: Instance): Model
+        local o = Instance.new('Model'); o.Name=name; o.Parent=parent; return o
+    end
+    local function part(parent: Instance, name: string, size: Vector3, at: Vector3 | CFrame, color: Color3, mat: Enum.Material?, collide: boolean, shape: Enum.PartType?, transparency: number?): Part
+        local p=Instance.new('Part'); p.Name=name; p.Size=size; p.CFrame=if typeof(at)=='Vector3' then C(at) else at
+        p.Material=mat or M.SmoothPlastic; p.Color=color; p.Anchored=true; p.CanCollide=collide == true
+        p.CanTouch=false; p.CanQuery=collide == true; p.CastShadow=collide == true
+        p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth
+        if shape then p.Shape=shape end
+        p.Transparency=transparency or 0; p.Parent=parent; return p
+    end
+    local function block(p: Instance,n: string,x: number,y: number,z: number,w: number,h: number,d: number,col: Color3,mat: Enum.Material?,solid: boolean): Part
+        return part(p,n,V(w,h,d),V(x,y,z),col,mat,solid,nil,nil)
+    end
+    local function sign(parent: Instance,name: string,x: number,y: number,z: number,w: number,h: number,main: string,sub: string?,bg: Color3,fg: Color3): Part
+        local plate = block(parent,name,x,y,z,w,h,.12,bg,M.SmoothPlastic,false)
+        local surface = Instance.new('SurfaceGui'); surface.Name='Lettering'; surface.Face=Enum.NormalId.Front
+        surface.CanvasSize=Vector2.new(640,160); surface.SizingMode=Enum.SurfaceGuiSizingMode.FixedSize
+        surface.LightInfluence=.15; surface.MaxDistance=105; surface.Parent=plate
+        local function copy(value: string, y0: number, height: number, size: number, font: Enum.Font, color: Color3)
+            local t=Instance.new('TextLabel'); t.BackgroundTransparency=1; t.Size=UDim2.fromScale(.95,height)
+            t.Position=UDim2.fromScale(.025,y0); t.Text=value; t.Font=font; t.TextSize=size
+            t.TextColor3=color; t.Parent=surface
+        end
+        copy(main,sub and .09 or .12,sub and .61 or .76,sub and 66 or 70,Enum.Font.GothamBlack,fg)
+        if sub then copy(sub,.69,.22,26,Enum.Font.GothamMedium,trim) end
+        return plate
+    end
+    local prompts: {[string]: ProximityPrompt} = {}
+    local function interact(name: string,x: number,y: number,z: number,label: string,action: string,hold: number?)
+        local p=part(stations,name,V(.5,.5,.5),V(x,y,z),ink,M.SmoothPlastic,false,nil,1)
+        local prompt=Instance.new('ProximityPrompt'); prompt.Name='Use'; prompt.ObjectText=label; prompt.ActionText=action
+        prompt.KeyboardKeyCode=Enum.KeyCode.E; prompt.HoldDuration=hold or 0; prompt.MaxActivationDistance=9
+        prompt.RequiresLineOfSight=true; prompt.Exclusivity=Enum.ProximityPromptExclusivity.OneGlobally
+        prompt.ClickablePrompt=true; prompt.Parent=p; prompts[name]=prompt
+    end
+    -- Ground, pavement, and the step-free threshold. The doorway is genuinely open.
+    block(street,'Block ground',0,-.72,0,176,1.4,176,RGB(112,117,105),M.Concrete,true)
+    block(street,'Asphalt',0,.016,-38,170,.13,24,RGB(48,53,58),M.Asphalt,true)
+    block(street,'Sidewalk',0,.08,-22,143,.25,10,RGB(147,147,132),M.Concrete,true)
+    block(street,'Curb',0,.2,-26.75,143,.37,.35,trim,M.Concrete,false)
+    for i=-8,8 do block(street,'Lane paint',i*9,.09,-38,4,.019,.14,RGB(224,178,100),M.SmoothPlastic,false) end
+    for i=-3,3 do block(street,'Crosswalk',31+i*.83,.098,-38,.46,.02,19,trim,M.SmoothPlastic,false) end
+    block(shell,'Sealed terrazzo',0,.16,0,52,.38,36,RGB(186,178,152),M.Concrete,true)
+    for x=-25,25,5 do block(shell,'Floor seam',x,.357,0,.028,.008,35.6,RGB(151,144,124),nil,false) end
+    for z=-15,15,5 do block(shell,'Floor seam',0,.357,z,51.5,.008,.028,RGB(151,144,124),nil,false) end
+    block(shell,'Back wall',0,6,18,53,12,.65,ivory,M.Brick,true)
+    for _,x in {-26,26} do
+        block(shell,'Side wall',x,6,0,.62,12,36,ivory,M.Brick,true)
+        block(shell,'Baseboard',x*.982,.7,0,.18,.65,35,pine,nil,false)
+    end
+    block(shell,'Roof',0,12.29,0,53.6,.65,36.8,ink,M.Concrete,true)
+    block(shell,'Brick fascia',0,11.15,-18,53,2.45,.72,brick,M.Brick,true)
+    block(shell,'Parapet cap',0,12.78,-18.28,53.8,.26,1.1,trim,M.Concrete,false)
+    block(shell,'West front return',-23.8,5.05,-18,4.6,9.7,.6,brick,M.Brick,true)
+    block(shell,'East front return',23.8,5.05,-18,4.6,9.7,.6,brick,M.Brick,true)
+    for _,x in {-13.4, 10.2} do
+        local win=model('Storefront glass',shell)
+        block(win,'Brick sill',x,.94,-18,15.7,1.25,.58,brick,M.Brick,true)
+        block(win,'Glass',x,5.75,-18,15.55,8.32,.16,RGB(156,191,188),M.Glass,true).Transparency=.62
+        for _,off in {-7.9,-3.95,0,3.95,7.9} do block(win,'Aluminum mullion',x+off,5.75,-18.18,.15,8.38,.24,ink,M.Metal,false) end
+        for _,y in {1.57,3.8,9.9} do block(win,'Aluminum rail',x,y,-18.18,15.8,.17,.26,ink,M.Metal,false) end
+    end
+    -- Fill between the east window and the return; leave a generous clear entrance between windows.
+    block(shell,'East pier',20.0,5.1,-18,3.1,9.7,.63,brick,M.Brick,true)
+    for _,x in {-5.32,2.29} do block(shell,'Door jamb',x,5.05,-18,.39,9.75,.7,ink,M.Metal,true) end
+    block(shell,'Door header',-1.5,9.66,-18,7.85,.58,.64,ink,M.Metal,true)
+    block(shell,'Threshold',-1.5,.215,-18.13,7.25,.27,1.48,grey,M.Metal,true)
+    for i=0,17 do
+        local x=-21.25+i*2.5
+        part(shell,'Striped canvas',V(2.5,.24,4.35),C(x,9.32,-20.38)*CFrame.Angles(math.rad(-9),0,0),(i%3==2) and ivory or pine,M.Fabric,false,nil,nil)
+        block(shell,'Awning valance',x,8.72,-22.53,2.5,.65,.15,(i%3==2) and ivory or pine,M.Fabric,false)
+    end
+    sign(shell,'Market sign',0,11.1,-18.46,27,2.12,'CORNER MARKET','GROCERIES  /  COLD DRINKS',pine,ivory)
+    sign(shell,'Window poster',16,4.65,-18.29,4.1,1.35,'LATE SHIFT',nil,ink,ivory)
+    sign(shell,'Open sign',-4.1,5.95,-18.43,2.05,.72,'OPEN',nil,ink,RGB(130,223,178))
+    local function light(parent: Instance,name: string,x: number,y: number,z: number,w: number)
+        local p=block(parent,name,x,y,z,w,.14,.55,lamp,M.Neon,false)
+        local l=Instance.new('PointLight'); l.Color=lamp; l.Brightness=1.45; l.Range=21; l.Shadows=false; l.Parent=p
+    end
+    for _,x in {-16,0,16} do
+        light(shell,'Warm ceiling strip',x,11.85,-7,8)
+        light(shell,'Warm ceiling strip',x,11.85,9,8)
+    end
+    light(shell,'Porch light',-1.5,8.75,-20,4)
+    -- Bespoke modular props, all built in Roblox and editable. Collision is limited to the main shells.
+    local counter=model('Checkout | oak laminate and scanner',props)
+    block(counter,'Oak cabinet',-14,1.85,-9,9.6,3,2.8,RGB(124,92,59),M.Wood,true)
+    block(counter,'Stone counter',-14,3.45,-9,10,.28,3.22,grey,M.Granite,false)
+    block(counter,'Foot rail',-14,.63,-10.48,9,.18,.15,steel,M.Metal,false)
+    for j=-4,4 do block(counter,'Oak slat',-14+j*.97,1.95,-10.42,.07,2.66,.12,ink,nil,false) end
+    block(counter,'Register foot',-16.6,3.68,-9.17,1.62,.22,1.05,steel,M.Metal,false)
+    part(counter,'Tilted register screen',V(1.64,1.1,.18),C(-16.6,4.23,-9.17)*CFrame.Angles(math.rad(-12),0,0),ink,M.Metal,false,nil,nil)
+    part(counter,'LCD glass',V(1.43,.84,.04),C(-16.6,4.23,-9.28)*CFrame.Angles(math.rad(-12),0,0),RGB(111,197,164),M.SmoothPlastic,false,nil,nil)
+    block(counter,'Scanner',-13.5,3.62,-9.47,1.46,.06,.83,ink,M.Metal,false)
+    block(counter,'Scan strip',-13.5,3.665,-9.48,1.24,.026,.055,red,M.Neon,false)
+    local chest=model('Glass-top freezer | enamel cabinet',props)
+    block(chest,'Insulated case',15.5,1.75,1,8.7,2.79,3.55,RGB(216,224,209),M.Metal,true)
+    block(chest,'Rubber kick',15.5,.55,1,8.78,.43,3.64,ink,M.Metal,false)
+    block(chest,'Enamel rim',15.5,3.19,1,8.9,.26,3.78,steel,M.Metal,false)
+    for _,x in {13.34,17.66} do
+        local pane=block(chest,'Tinted sliding lid',x,3.34,1,4.18,.08,3.38,RGB(97,144,137),M.Glass,false); pane.Transparency=.17
+        block(chest,'Lid handle',x,3.49,-.36,1.52,.16,.19,ink,M.Metal,false)
+    end
+    for i=0,13 do block(chest,'Compressor vent',17.48+i*.152,1.21,-.805,.082,.63,.06,grey,M.Metal,false) end
+    local coldIndicator=block(chest,'ColdLED',12.3,2.45,-.82,.25,.23,.09,RGB(130,223,178),M.Neon,false)
+    sign(chest,'Freezer badge',14.8,2.51,-.836,3.2,.62,'FROZEN',nil,pine,ivory)
+    local cooler=model('Insulated tote | folding handles',props)
+    block(cooler,'Tote shell',15.4,1.09,-4,3.6,1.48,2.18,RGB(72,101,126),M.SmoothPlastic,true)
+    block(cooler,'Tote gasket',15.4,1.84,-4,3.64,.13,2.24,ink,nil,false)
+    block(cooler,'Tote lid',15.4,1.98,-4,3.76,.18,2.32,RGB(199,213,217),nil,false)
+    for _,x in {14.15,16.65} do block(cooler,'Latch',x,1.73,-5.13,.39,.39,.12,steel,M.Metal,false) end
+    local shelfRoot=model('Aisles | perforated shelf and labeled packages',props)
+    local products=Instance.new('Folder'); products.Name='ShelfStock'; products.Parent=shelfRoot
+    local palette = {RGB(182,80,65), RGB(230,166,89), RGB(91,143,129), RGB(190,168,108), RGB(119,143,169)}
+    for a,x in {-15,-3} do
+        local aisle=model('Gondola '..a,shelfRoot)
+        block(aisle,'Spine',x,3.05,6,.23,5.3,8.4,steel,M.Metal,true)
+        block(aisle,'Base',x,.57,6,3.9,.44,8.65,ink,M.Metal,true)
+        for _,z in {1.72,10.28} do block(aisle,'Steel end upright',x,3.14,z,3.55,5.54,.16,grey,M.Metal,false) end
+        for j=1,3 do
+            local y=.83+j*1.44
+            block(aisle,'Shelf deck',x,y,6,3.66,.15,8.29,steel,M.Metal,true)
+            for _,dir in {-1,1} do
+                block(aisle,'Price rail',x+dir*1.83,y+.015,6,.11,.2,8.23,trim,M.SmoothPlastic,false)
+                for k=1,6 do
+                    local z=2.38+k*1.03; local color=palette[(a+j+k)%#palette+1]; local h=.62+(k%3)*.16
+                    local group=model('Stock package',products); group:SetAttribute('Slot',(a-1)*18+(j-1)*6+k)
+                    block(group,'Carton',x+dir*1.22,y+h/2+.08,z,.54,h,.7,color,nil,false)
+                    block(group,'Paper band',x+dir*1.498,y+.17,z,.025,.17,.62,ivory,nil,false)
+                end
+            end
+        end
+    end
+    local crates=model('Stockroom | delivery trays',props)
+    block(crates,'Stock counter',14,2.04,14,12,3.4,3.35,RGB(110,105,86),M.Wood,true)
+    block(crates,'Packing mat',14,3.78,14,12.15,.16,3.49,grey,M.Rubber,false)
+    for i=0,2 do
+        local x=10.3+i*3.7
+        block(crates,'Cardboard carton',x,4.64,14,2.35,1.56,2.25,RGB(161,125,83),nil,false)
+        block(crates,'Carton tape',x,5.433,14,.34,.025,2.28,ivory,nil,false)
+        block(crates,'Shipping label',x+.52,4.77,12.86,.66,.45,.025,trim,nil,false)
+    end
+    local panel=model('Service desk | freezer technician dispatch',props)
+    block(panel,'Desk',23.1,2.01,10,3,3.25,4.3,RGB(109,112,99),M.Wood,true)
+    block(panel,'Desk top',23.1,3.68,10,3.2,.2,4.5,ink,M.Metal,false)
+    block(panel,'Desk phone',22.5,3.92,9.5,1.18,.48,.89,steel,nil,false)
+    block(panel,'Phone handset',22.53,4.18,9.11,1.28,.2,.38,ink,nil,false)
+    local bus=model('Shuttle | painted steel and tinted bands',street)
+    block(bus,'Coach shell',-24,2.87,-33,27,5.31,7.1,RGB(76,111,139),M.Metal,true)
+    block(bus,'Cream roof',-24,5.62,-33,26.75,.32,7.25,ivory,M.Metal,false)
+    block(bus,'Rear windows',-24,3.73,-29.40,24.5,1.77,.12,RGB(48,75,91),M.Glass,false)
+    for i=-5,5 do block(bus,'Window seals',-24+i*2.18,3.73,-29.32,.15,1.79,.13,ink,M.Metal,false) end
+    block(bus,'Lower belt stripe',-24,2.35,-29.35,26.8,.15,.13,ivory,M.Metal,false)
+    for _,x in {-33.65,-15.0} do for _,z in {-36.6,-29.4} do
+        part(bus,'Rubber tire',V(.86,2.34,2.34),C(x,1.02,z)*CFrame.Angles(0,math.rad(90),0),ink,M.Rubber,false,Enum.PartType.Cylinder,nil)
+        part(bus,'Hubcap',V(.9,1.18,1.18),C(x,1.02,z)*CFrame.Angles(0,math.rad(90),0),steel,M.Metal,false,Enum.PartType.Cylinder,nil)
+    end end
+    sign(bus,'Route placard',-13,4.97,-29.38,4,.66,'LATE BUS',nil,ink,ivory).Orientation=V(0,180,0)
+    local arrivePivot=bus:GetPivot(); bus:PivotTo(arrivePivot + V(-115,0,0))
+    for _,x in {-49,40} do
+        local building=model('Neighboring brick storefront',street)
+        block(building,'Facade',x,7,2,23,14,31,RGB(91,81,78),M.Brick,true)
+        block(building,'Cornice',x,14,1,23.4,.45,32,trim,M.Concrete,false)
+        for j=-2,2 do for _,y in {3.5,10.1} do
+            block(building,'Window opening',x+j*4,y,-13.6,2.74,3.54,.2,ink,nil,false)
+            block(building,'Lit window',x+j*4,y,-13.74,2.29,3.04,.07,RGB(174,142,96),M.SmoothPlastic,false)
+            block(building,'Mullion',x+j*4,y,-13.8,.11,3.04,.085,ink,nil,false)
+        end end
+    end
+    for _,x in {-34,28} do
+        block(street,'Lamp post',x,5.48,-24,.33,10.4,.33,ink,M.Metal,true)
+        block(street,'Lamp arm',x,10.48,-25.0,.22,.25,2.18,ink,M.Metal,false)
+        light(street,'Street lamp',x,10.33,-26.1,1.64)
+        local planter=model('Street planter',street)
+        block(planter,'Planter',x+2.1,.71,-23.1,2.6,1.22,2.4,brick,M.Concrete,true)
+        block(planter,'Soil',x+2.1,1.34,-23.1,2.32,.12,2.15,RGB(82,65,49),M.Ground,false)
+        block(planter,'Trunk',x+2.1,3.44,-23.1,.39,4.2,.45,RGB(104,77,52),M.Wood,false)
+        for i=0,4 do
+            part(planter,'Canopy',V(3.65,3.85,3.75),V(x+2.1+math.cos(i*math.pi*.4)*1.05,5.25+(i%2)*.53,-23.1+math.sin(i*math.pi*.4)*1.04),RGB(61+i*6,94+i*4,66+i*4),M.Grass,false,Enum.PartType.Ball,nil)
+        end
+    end
+    local spawn=Instance.new('SpawnLocation'); spawn.Name='Staff entrance'; spawn.Size=V(5,.15,5)
+    spawn.Position=V(4,.44,-11); spawn.Anchored=true; spawn.Transparency=1; spawn.Neutral=true
+    spawn.Duration=0; spawn.CanCollide=false; spawn.CanTouch=false; spawn.Parent=world
+    interact('Board',4,3,-15.1,'Shift board','Open shop',nil)
+    interact('Register',-14,3.0,-6.9,'Checkout','Serve next customer',.38)
+    interact('Stock',13.8,3.7,11.65,'Delivery counter','Restock groceries',1.05)
+    interact('Tote',14.1,2.65,-5.3,'Insulated tote','Stage cooler',.85)
+    interact('Phone',20.6,3.6,9.88,'Service desk','Call technician',.74)
+    interact('Freezer',16.8,3.64,-1.65,'Freezer','Inspect',nil)
+    sign(shell,'Shift board plaque',4.55,5.4,-17.46,4.2,1.58,'SHIFT BOARD','OPEN  /  CLOSE',ink,ivory).Orientation=V(0,180,0)
+    sign(shell,'Stockroom plaque',13.7,6.1,17.58,8,1.46,'DELIVERIES','CHECK STOCK',ink,ivory)
+    local template = Workspace:FindFirstChild('SpawnLocation')
+    if template and template:IsA('SpawnLocation') then template.Enabled=false end
+    world.Parent=Workspace
+    return {world=world, actors=actors, prompts=prompts, stock=products, indicator=coldIndicator, bus=bus, busStop=arrivePivot, spawn=spawn}
+end
+return World

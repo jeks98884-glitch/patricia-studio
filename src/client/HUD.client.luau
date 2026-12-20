@@ -1,0 +1,81 @@
+--!strict
+local Players=game:GetService('Players')
+local RunService=game:GetService('RunService')
+local Workspace=game:GetService('Workspace')
+local channel=game:GetService('ReplicatedStorage'):WaitForChild('CornerShift',20)
+if not channel then warn('Corner Shift server state did not appear. Check server Output.'); return end
+local state=channel
+local feedback=channel:WaitForChild('Feedback', 10)
+local player=Players.LocalPlayer
+local RGB=Color3.fromRGB
+local ink,paper,muted,mint,orange=RGB(26,37,43),RGB(247,230,198),RGB(198,209,204),RGB(132,221,178),RGB(255,179,120)
+local gui=Instance.new('ScreenGui'); gui.Name='CornerShift'; gui.ResetOnSpawn=false
+-- Respect Roblox's core UI and phone cutouts. Keep the lower corners free for native controls.
+gui.ScreenInsets=Enum.ScreenInsets.CoreUISafeInsets; gui.DisplayOrder=1
+local card=Instance.new('Frame'); card.Name='Shift ticket'; card.Position=UDim2.fromOffset(12,10)
+card.Size=UDim2.new(1,-24,0,0); card.BackgroundColor3=ink; card.BackgroundTransparency=.06
+card.AutomaticSize=Enum.AutomaticSize.Y; card.Parent=gui
+local lim=Instance.new('UISizeConstraint'); lim.MaxSize=Vector2.new(370,850); lim.Parent=card
+local edge=Instance.new('UIStroke'); edge.Color=RGB(89,113,107); edge.Transparency=.3; edge.Parent=card
+local round=Instance.new('UICorner'); round.CornerRadius=UDim.new(0,12); round.Parent=card
+local pad=Instance.new('UIPadding'); pad.PaddingTop=UDim.new(0,9); pad.PaddingBottom=UDim.new(0,10)
+pad.PaddingLeft=UDim.new(0,12); pad.PaddingRight=UDim.new(0,12); pad.Parent=card
+local layout=Instance.new('UIListLayout'); layout.SortOrder=Enum.SortOrder.LayoutOrder; layout.Padding=UDim.new(0,3); layout.Parent=card
+local function label(name: string,order: number,size: number,height: number,col: Color3,bold: boolean,wrap: boolean?)
+    local t=Instance.new('TextLabel'); t.Name=name; t.LayoutOrder=order; t.Size=UDim2.new(1,0,0,height)
+    t.BackgroundTransparency=1; t.TextXAlignment=Enum.TextXAlignment.Left; t.TextYAlignment=Enum.TextYAlignment.Center
+    t.Font=bold and Enum.Font.GothamBold or Enum.Font.Gotham; t.TextSize=size; t.TextColor3=col
+    t.TextWrapped=wrap==true; if wrap then t.AutomaticSize=Enum.AutomaticSize.Y end
+    t.Text=''; t.Parent=card; return t
+end
+local title=label('Shift and time',1,17,22,paper,true,nil)
+local stock=label('Cash and stock',2,14,19,muted,false,true)
+local temp=label('Freezer and queue',3,14,19,mint,true,true)
+local order=label('Next order',4,14,18,paper,true,true)
+local note=label('Shift note',5,14,18,muted,false,true)
+local receipt=label('Closing receipt',6,14,18,paper,true,true)
+local help=label('Controls',7,12,17,muted,false,true)
+local function get(k: string): string?
+    local value=state:GetAttribute(k)
+    return if typeof(value)=='string' then value else nil
+end
+local function n(k: string): number
+    local value=state:GetAttribute(k)
+    return if typeof(value)=='number' then value else 0
+end
+local function stamp(seconds: number) local s=math.max(0,math.ceil(seconds)); return ('%d:%02d'):format(s//60,s%60) end
+local function set(t: TextLabel,s: string) if t.Text~=s then t.Text=s end end
+local personalText = ''
+local personalUntil = 0
+local function show()
+    local phase=get('Phase') or 'prep'; local now=Workspace:GetServerTimeNow()
+    local extra=if phase=='open' then stamp(n('CloseAt')-now)..' until close' elseif phase=='closed' then (if state:GetAttribute('HasReceipt')==true then 'receipt' else 'shop closed') else 'pre-opening'
+    set(title,('SHIFT %d  /  %s'):format(math.max(1,n('Day')),extra))
+    set(stock,('$%d cash  |  %d groceries  |  %d frozen'):format(n('Cash'),n('Stock'),n('Frozen')))
+    local power=get('Power'); local mode
+    if power=='down' then mode='Freezer down  '..stamp(n('HoldAt')-now)
+    elseif power=='hold' then mode='Freezer on hold'
+    else mode='Freezer cold' end
+    if n('RepairAt')>0 then mode=mode..'  /  Service '..stamp(n('RepairAt')-now) end
+    temp.TextColor3=(power=='cold') and mint or orange
+    temp.Visible=phase=='open'; set(temp,mode..('  |  %d in line'):format(n('Line')))
+    local item=get('Order') or ''; if n('Held')>0 then item=item..((#item>0) and '  ' or '')..('%d in tote.'):format(n('Held')) end
+    order.Visible=phase=='open' and item~=''; set(order,item)
+    set(note,if now<personalUntil then personalText else get('Note') or 'Find the shift board to open the shop.')
+    note.TextColor3=if now<personalUntil then mint else muted
+    receipt.Visible=phase=='closed' and state:GetAttribute('HasReceipt')==true
+    set(receipt,('%+d net cash  |  %d served  |  %d left\n%d packs lost  |  %d substitutions'):format(n('Margin'),n('Served'),n('Left'),n('Lost'),n('Substitutions')))
+    help.Visible=phase~='open'; set(help,if phase=='prep' then 'Walk to a station, then tap its prompt or press E.' elseif get('SaveNotice') then get('SaveNotice') or '' elseif state:GetAttribute('Persistent')==true then 'Host progress saves after each shift and purchase.' else 'Progress is kept for this session only.')
+end
+local dirty=true; local passed=.25
+state.AttributeChanged:Connect(function() dirty=true end)
+if feedback and feedback:IsA('RemoteEvent') then
+    feedback.OnClientEvent:Connect(function(text: unknown)
+        if typeof(text)=='string' then personalText=text; personalUntil=Workspace:GetServerTimeNow()+3; dirty=true end
+    end)
+end
+RunService.RenderStepped:Connect(function(dt)
+    passed+=dt
+    if dirty or passed>=.25 then dirty=false; passed=0; show() end
+end)
+show(); gui.Parent=player:WaitForChild('PlayerGui')

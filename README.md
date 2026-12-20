@@ -1,4 +1,18 @@
-# patricia-studio
-Roblox project synced with Studio via Rojo
+# Corner Shift · We Bought the Worst Store
 
-See [Development progress](PROGRESS.md) for the current eras, mobile test checklist, and wildlife pack integration.
+A Roblox co-op shop game for one to four players. Open the market, manage a shared register and stockroom, and decide whether to save frozen stock or serve the rush. Closing unlocks store upgrades and the next shift, with different customer waves.
+
+## Development
+
+- Rojo 7 uses `default.project.json` at the repository root. The branch contains Luau sources and runtime-generated models; no place file or installer is required.
+- The world and HUD are generated when Play starts. The project adds named script folders and a named lighting effect. Use a clean/open place without leftover non-Rojo planet or installer objects. Managed planet files are absent from this tree.
+- In Studio, progress stays in memory and no DataStore API calls are made. In a published place, the private-server owner (or first admitted player when there is no private owner) owns the shared shop. Only completed shifts and between-shift purchases persist. There is no cross-server live sync; a competing write or an unavailable service moves the run to session-only mode. Start a fresh server when using a different host.
+- Server prompt handlers validate participation, character, cooldown, distance, and line of sight. No custom client-to-server action remote can modify shop state; Feedback sends action results to the acting player only.
+
+## Studio checks
+
+1. Sync the project and Play. Verify spawn, the shift board, the native prompt on desktop and touch, and a clean Output.
+2. Run a full shift. Serve a frozen order; during the breakdown, transfer stock, call service, and check the final receipt. Compare a run that lets stock spoil.
+3. Buy upgrades between shifts, reopen, and check changes in customer volume and checkout timing. In a four-client Play session, verify the receipt and stock are shared, action feedback is private, and rapid simultaneous checkout cannot sell the same order twice.
+4. Check storefront and prompt readability on a desktop viewport and a phone emulation viewport. Test on a real phone before making performance claims.
+5. Verify persistence separately in a test publish. Finish a shift, purchase an upgrade, then rejoin a fresh server with the same owner. Studio intentionally does not exercise live saves.
