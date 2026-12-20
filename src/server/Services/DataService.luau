@@ -12,7 +12,10 @@ export type Profile = {seed: number, stage: number, matter: number, lastSeen: nu
 type Session = {profile: Profile, transient: boolean, saving: boolean, releasing: boolean, lost: boolean}
 local Data = {}
 local sessions: {[Player]: Session} = {}
-local store = DataStoreService:GetDataStore("BuildAPlanet_Profile_v1")
+local ok, result = pcall(function()
+    return DataStoreService:GetDataStore("BuildAPlanet_Profile_v1")
+end)
+local store: GlobalDataStore? = if ok then result else nil
 local owner = HttpService:GenerateGUID(false)
 local leaseSeconds = 180
 local closing = false
@@ -56,13 +59,22 @@ end
 
 local function key(player: Player): string return ("planet:%d"):format(player.UserId) end
 
+local function loadTransient(player: Player): (Profile?, boolean, number)
+    if closing or player.Parent ~= Players then return nil, false, 0 end
+    local profile = normalize(player.UserId, nil)
+    sessions[player] = {profile = profile, transient = true, saving = false, releasing = false, lost = false}
+    return profile, false, 0
+end
+
 function Data.load(player: Player): (Profile?, boolean, number)
+    local activeStore = store
+    if not activeStore then return loadTransient(player) end
     local offline = 0
     for attempt = 1, 3 do
         if closing or player.Parent ~= Players then return nil, false, 0 end
         local reason = "transport"
         local ok, result = pcall(function()
-            return store:UpdateAsync(key(player), function(raw: any)
+            return activeStore:UpdateAsync(key(player), function(raw: any)
                 if raw ~= nil and (type(raw) ~= "table" or raw.version ~= 1) then
                     reason = "schema"
                     return nil
@@ -91,10 +103,7 @@ function Data.load(player: Player): (Profile?, boolean, number)
         if ok and reason == "schema" then break end
         if RunService:IsStudio() and not ok then
             warn("[BUILD A PLANET] Studio DataStore unavailable; this play session will not save.", result)
-            local temporary = normalize(player.UserId, nil)
-            if closing or player.Parent ~= Players then return nil, false, 0 end
-            sessions[player] = {profile = temporary, transient = true, saving = false, releasing = false, lost = false}
-            return temporary, false, 0
+            return loadTransient(player)
         end
         if attempt < 3 then task.wait(attempt * 1.4) end
     end
@@ -109,13 +118,14 @@ end
 
 local function write(player: Player, session: Session, release: boolean): boolean
     if session.transient then return true end
-    if session.lost then return false end
+    local activeStore = store
+    if not activeStore or session.lost then return false end
     local attempts = if release then 3 else 2
     local lastError: any = nil
     for attempt = 1, attempts do
         local taken = false
         local ok, result = pcall(function()
-            return store:UpdateAsync(key(player), function(raw: any)
+            return activeStore:UpdateAsync(key(player), function(raw: any)
                 if type(raw) ~= "table" or raw.version ~= 1 or raw.leaseOwner ~= owner then
                     taken = true
                     return nil
